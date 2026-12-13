@@ -1,4 +1,4 @@
-// Git Tag Sync：Git のリポジトリになっているフォルダに Finder の「Git」タグを付け、
+// Reposlet：Git のリポジトリになっているフォルダに Finder の「Git」タグを付け、
 // Git の管理から外れたフォルダからは外すアプリ。
 //
 // - `--run [--dry-run] [--quiet]` で起動されたとき（launchd から）：画面を出さずに同期する。
@@ -740,7 +740,7 @@ struct ResultTab: View {
     if r.permissionProblem == true || r.warnings.contains(where: { $0.contains("Operation not permitted") }) {
       HStack(alignment: .top, spacing: 8) {
         Image(systemName: "lock.fill").foregroundStyle(.orange)
-        Text(L("Some folders could not be read. Git Tag Sync may not have Full Disk Access. Check that it is switched on; if it is, remove it from the list and add it again."))
+        Text(L("Some folders could not be read. Reposlet may not have Full Disk Access. Check that it is switched on; if it is, remove it from the list and add it again."))
           .font(.callout).fixedSize(horizontal: false, vertical: true)
         Spacer()
         Button(L("Open Settings")) {
@@ -904,12 +904,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let appItem = NSMenuItem()
     mainMenu.addItem(appItem)
     let appMenu = NSMenu()
-    appMenu.addItem(withTitle: L("About Git Tag Sync"),
+    appMenu.addItem(withTitle: L("About Reposlet"),
                     action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
     appMenu.addItem(.separator())
     appMenu.addItem(withTitle: L("Settings…"), action: #selector(showSettings(_:)), keyEquivalent: ",").target = self
     appMenu.addItem(.separator())
-    appMenu.addItem(withTitle: L("Quit Git Tag Sync"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+    appMenu.addItem(withTitle: L("Quit Reposlet"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     appItem.submenu = appMenu
     let editItem = NSMenuItem()
     mainMenu.addItem(editItem)
@@ -945,7 +945,7 @@ switch arguments.first {
 case "--run": exit(runFromCommandLine(Array(arguments.dropFirst())))
 case "--untag": exit(untagFromCommandLine(Array(arguments.dropFirst())))
 case "--version":
-  print("Git Tag Sync \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?")")
+  print("Reposlet \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?")")
   exit(0)
 default: break
 }

@@ -1,6 +1,6 @@
 #!/bin/zsh
-# Git Tag Sync を入れる・入れ直す。
-#   1. アプリ「Git Tag Sync」を作り、~/Applications に入れる。
+# Reposlet を入れる・入れ直す。
+#   1. アプリ「Reposlet」を作り、~/Applications に入れる。
 #   2. launchd のジョブ local.git-tag-sync を作り直し、決まった時刻にアプリに同期させる。
 #   3. 0.3.0 以前の除外先の一覧（このフォルダの excludes.txt）があれば、アプリのデータの置き場
 #      （~/Library/Application Support/Git Tag Sync/excludes.txt）へ移す。なければアプリが初回に例から作る。
@@ -22,13 +22,14 @@ if [[ "$_lang" == ja* ]]; then JA=1; else JA=0; fi
 t() { if (( JA )); then print -r -- "$1"; else print -r -- "$2"; fi; }
 
 HERE="${0:A:h}"
-NAME="Git Tag Sync"
+NAME="Reposlet"
 EXE="GitTagSync"
 LABEL="local.git-tag-sync"
 APP="$HOME/Applications/$NAME.app"
+LEGACY_APP="$HOME/Applications/Git Tag Sync.app"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 LOG="$HOME/Library/Logs/git-tag-sync.log"
-SUPPORT="$HOME/Library/Application Support/$NAME"
+SUPPORT="$HOME/Library/Application Support/Git Tag Sync"
 DOMAIN="gui/$(id -u)"
 SIGN_ID="${GIT_TAG_SYNC_SIGN_ID:-Local Code Signing}"
 VERSION="$(<"$HERE/VERSION")"
@@ -47,8 +48,8 @@ while (( $# )); do
     -h|--help)
       print -r -- 'Usage: zsh install.sh [--hour H] [--minute M]'
       print -r -- '       zsh install.sh --build-only DIR'
-      t 'アプリ「Git Tag Sync」を作って ~/Applications に入れ、launchd のジョブを登録し直します。' \
-        'Builds "Git Tag Sync" into ~/Applications and (re)registers the launchd job.'
+      t 'アプリ「Reposlet」を作って ~/Applications に入れ、launchd のジョブを登録し直します。' \
+        'Builds "Reposlet" into ~/Applications and (re)registers the launchd job.'
       t '時刻を指定すると「毎日その時刻」に同期します。指定しなければ前の設定を引き継ぎます（初回は毎日 10:00）。' \
         'With --hour/--minute it syncs every day at that time. Otherwise the previous schedule is kept (every day at 10:00 at first).'
       t '--build-only を付けると、アプリを作ってそのフォルダに置くだけで、入れたり登録したりはしません。' \
@@ -99,6 +100,7 @@ cat > "$BUNDLE/Contents/Info.plist" <<EOF
 <dict>
   <key>CFBundleIdentifier</key><string>$LABEL</string>
   <key>CFBundleName</key><string>$NAME</string>
+  <key>CFBundleDisplayName</key><string>$NAME</string>
   <key>CFBundleExecutable</key><string>$EXE</string>
   <key>CFBundleIconFile</key><string>GitTagSync</string>
   <key>CFBundleIconName</key><string>GitTagSync</string>
@@ -128,23 +130,16 @@ if [[ -n "$BUILD_ONLY" ]]; then
   exit 0
 fi
 
-mkdir -p "$HOME/Applications"
-pkill -x "$EXE" 2>/dev/null || true
-rm -rf "$APP"
-mv "$BUNDLE" "$APP"
+source "$HERE/tools/installed-app.sh"
 
-# --- 除外先の一覧（0.3.0 以前はこのフォルダにあった）---
-if [[ -f "$HERE/excludes.txt" && ! -f "$SUPPORT/excludes.txt" ]]; then
-  mkdir -p "$SUPPORT"
-  mv "$HERE/excludes.txt" "$SUPPORT/excludes.txt"
-  t "除外先の一覧を移しました: $SUPPORT/excludes.txt" "Moved the exclusion list to $SUPPORT/excludes.txt"
+if [[ -e "$APP" || -L "$APP" ]] && ! matches_bundle_id "$APP" "$LABEL"; then
+  print -u2 -r -- "ERROR: $(t "$APP に別のファイルがあります。" "A different file already exists at $APP.")"
+  exit 1
 fi
 
-# --- launchd に登録し直す ---
-launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
-for i in {1..20}; do launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1 || break; sleep 0.5; done
-mkdir -p "${PLIST:h}" "${LOG:h}"
-cat > "$PLIST" <<EOF
+# 同期設定を検証してから、既存のアプリやジョブを置き換える。
+JOB="$BUILD/$LABEL.plist"
+cat > "$JOB" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -174,14 +169,67 @@ cat > "$PLIST" <<EOF
 EOF
 if (( KEEP_SCHEDULE )); then
   if [[ -n "$OLD_SCHEDULE" ]]; then
-    plutil -replace StartCalendarInterval -xml "$OLD_SCHEDULE" "$PLIST"
+    plutil -replace StartCalendarInterval -xml "$OLD_SCHEDULE" "$JOB"
   else
-    plutil -remove StartCalendarInterval "$PLIST"
+    plutil -remove StartCalendarInterval "$JOB"
   fi
 fi
-plutil -replace RunAtLoad -bool "$RUN_AT_LOAD" "$PLIST"
-plutil -lint -s "$PLIST"
-launchctl bootstrap "$DOMAIN" "$PLIST"
+plutil -replace RunAtLoad -bool "$RUN_AT_LOAD" "$JOB"
+plutil -lint -s "$JOB"
+
+mkdir -p "$HOME/Applications" "${PLIST:h}" "${LOG:h}"
+PREVIOUS_JOB="$BUILD/previous.plist"
+PREVIOUS_APP="$BUILD/previous.app"
+[[ ! -f "$PLIST" ]] || cp -p "$PLIST" "$PREVIOUS_JOB"
+
+# ログイン時の同期が立ち上がる前に、旧形式の除外リストを用意する。
+COPIED_LEGACY_EXCLUDES=0
+if [[ -f "$HERE/excludes.txt" && ! -f "$SUPPORT/excludes.txt" ]]; then
+  mkdir -p "$SUPPORT"
+  cp -p "$HERE/excludes.txt" "$SUPPORT/excludes.txt"
+  COPIED_LEGACY_EXCLUDES=1
+fi
+
+WAS_LOADED=0
+if launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1; then
+  WAS_LOADED=1
+  launchctl bootout "$DOMAIN/$LABEL"
+  for i in {1..20}; do launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1 || break; sleep 0.5; done
+fi
+
+stop_installed_app "$APP" "$EXE"
+if matches_bundle_id "$LEGACY_APP" "$LABEL"; then stop_installed_app "$LEGACY_APP" "$EXE"; fi
+if [[ -d "$APP" ]] && ! mv "$APP" "$PREVIOUS_APP"; then
+  if (( WAS_LOADED )); then launchctl bootstrap "$DOMAIN" "$PLIST"; fi
+  exit 1
+fi
+
+if ! { mv "$BUNDLE" "$APP" && cp "$JOB" "$PLIST" && launchctl bootstrap "$DOMAIN" "$PLIST"; }; then
+  launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
+  restore_installation() {
+    if matches_bundle_id "$APP" "$LABEL"; then mv "$APP" "$BUILD/failed.app" || return 1; fi
+    if [[ -d "$PREVIOUS_APP" ]]; then mv "$PREVIOUS_APP" "$APP" || return 1; fi
+    if [[ -f "$PREVIOUS_JOB" ]]; then
+      cp -p "$PREVIOUS_JOB" "$PLIST" || return 1
+      if (( WAS_LOADED )); then launchctl bootstrap "$DOMAIN" "$PLIST" || return 1; fi
+    else
+      rm -f "$PLIST" || return 1
+    fi
+  }
+  if ! restore_installation; then
+    trap - EXIT
+    print -u2 -r -- "ERROR: $(t "復元に失敗しました。退避先: $BUILD" "Could not restore the previous installation. Backups: $BUILD")"
+  fi
+  print -u2 -r -- "ERROR: $(t "Reposlet を登録できませんでした。" "Could not install Reposlet.")"
+  exit 1
+fi
+
+if matches_bundle_id "$LEGACY_APP" "$LABEL"; then rm -rf "$LEGACY_APP"; fi
+
+if (( COPIED_LEGACY_EXCLUDES )) && cmp -s "$HERE/excludes.txt" "$SUPPORT/excludes.txt"; then
+  rm -f "$HERE/excludes.txt"
+  t "除外先の一覧を移しました: $SUPPORT/excludes.txt" "Moved the exclusion list to $SUPPORT/excludes.txt"
+fi
 
 if (( KEEP_SCHEDULE )); then
   t "入れました: $APP $VERSION（同期の時刻は前の設定のまま）" "Installed: $APP $VERSION (the sync schedule is unchanged)"

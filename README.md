@@ -1,8 +1,8 @@
-# Git Tag Sync
+# Reposlet
 
 [日本語](README.ja.md)
 
-A small macOS app that keeps a Finder tag named **Git** on every folder that is a Git repository, and removes it from folders that no longer are. It syncs on a schedule from launchd and shows the result in a window. The repository workspace also lets you browse local Git history and diffs.
+Reposlet is a read-only macOS viewer for discovering local Git repositories and browsing their status, history, and diffs. It also keeps the Finder “Git” tag in sync on a schedule.
 
 Select the "Git" tag in the Finder sidebar to see every repository on your Mac.
 
@@ -30,15 +30,17 @@ zsh install.sh --hour 9 --minute 30  # or every day at the time you choose
 
 `install.sh`:
 
-1. builds `~/Applications/Git Tag Sync.app`,
+1. builds `~/Applications/Reposlet.app`,
 2. (re)creates the launchd job `local.git-tag-sync` (`~/Library/LaunchAgents/local.git-tag-sync.plist`),
 3. moves `excludes.txt` from this folder to the app's data folder if you used version 0.3.0 or earlier.
 
-Then open System Settings > Privacy & Security > **Full Disk Access** and add `~/Applications/Git Tag Sync.app` with the "+" button. Without it, folders such as Documents, Desktop and Downloads cannot be searched.
+Then open System Settings > Privacy & Security > **Full Disk Access** and add `~/Applications/Reposlet.app` with the "+" button. Without it, folders such as Documents, Desktop and Downloads cannot be searched.
+
+If you already use Git Tag Sync, run the same `zsh install.sh` to upgrade. It replaces the old app with Reposlet and retains the exclusions, sync schedule, log, and last sync result.
 
 ### Why an app
 
-A shell script started directly by launchd has nothing to grant Full Disk Access to, so it cannot read protected folders. The scheduled job starts Git Tag Sync.app itself (with `--run`), and the app reads the folders with the permission you gave it.
+A shell script started directly by launchd has nothing to grant Full Disk Access to, so it cannot read protected folders. The scheduled job starts Reposlet.app itself (with `--run`), and the app reads the folders with the permission you gave it.
 
 ### Code signing
 
@@ -80,7 +82,7 @@ The **Finder Tags** section of the sidebar opens the tag management pages:
 - **Last Run**: status, time, counts (unchanged, tagged, untagged), the folders that changed, warnings and the log of that run. If some folders could not be read, it points you to Full Disk Access.
 - **Tagged Folders**: every folder that currently has the "Git" tag (found with Spotlight). Show it in Finder or exclude it.
 
-Open **Git Tag Sync → Settings…** (⌘,) or click the sidebar gear without leaving the current repository. Choose the language in **General** and the schedule in **Finder Tag Sync**.
+Open **Reposlet → Settings…** (⌘,) or click the sidebar gear without leaving the current repository. Choose the language in **General** and the schedule in **Finder Tag Sync**.
 
 **Search & Exclusions** shows the search scope and excluded folders shared by the repository browser and tag sync. Add folders with "Add Folder…" and remove them with "−". **Excluding a folder removes the "Git" tag from it and from everything inside it.** After you stop excluding it, the repositories inside are tagged at the next sync.
 

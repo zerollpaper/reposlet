@@ -1,4 +1,4 @@
-/* Git Tag Sync の日本語訳。キーは英語の正本（Sources/main.swift の L("…")）。tools/check-strings.py で漏れを調べる。 */
+/* Reposlet の日本語訳。キーは英語の正本（Sources/main.swift の L("…")）。tools/check-strings.py で漏れを調べる。 */
 
 "Every day" = "毎日";
 "Every few hours" = "一定の間隔";
@@ -48,7 +48,7 @@
 "Tagged" = "付けた";
 "Untagged" = "外した";
 "Changed folders" = "変化があったフォルダ";
-"Some folders could not be read. Git Tag Sync may not have Full Disk Access. Check that it is switched on; if it is, remove it from the list and add it again." = "読めない場所がありました。フルディスクアクセスが付いていない可能性があります。「Git Tag Sync」がオンになっているか確認し、オンなら一覧から消して追加し直してください。";
+"Some folders could not be read. Reposlet may not have Full Disk Access. Check that it is switched on; if it is, remove it from the list and add it again." = "読めない場所がありました。フルディスクアクセスが付いていない可能性があります。「Reposlet」がオンになっているか確認し、オンなら一覧から消して追加し直してください。";
 "Open Settings" = "設定を開く";
 "Warnings (%d)" = "警告（%d件）";
 "Log of this run" = "この回のログ";
@@ -66,7 +66,7 @@
 "Time" = "時刻";
 "Interval" = "間隔";
 "Starting at" = "起点の時刻";
-"Git Tag Sync does not sync automatically. You can always click Sync Now." = "自動では同期しません。「今すぐ同期」はいつでも使えます。";
+"Reposlet does not sync automatically. You can always click Sync Now." = "自動では同期しません。「今すぐ同期」はいつでも使えます。";
 "Also sync at login" = "ログインしたときにも同期する";
 "If the Mac is asleep at a scheduled time, it syncs when the Mac wakes up. If you turn on “Also sync at login” and save, it also syncs right away." = "スリープ中に時刻を過ぎたときは、起きたときに同期します。「ログインしたときにも同期する」をオンにして保存すると、その場でも1回同期します。";
 "Revert" = "元に戻す";
@@ -86,7 +86,7 @@
 "Open Full Log" = "ログ全体を開く";
 "Syncing…" = "同期中…";
 "Sync Now" = "今すぐ同期";
-"Quit Git Tag Sync" = "Git Tag Sync を終了";
+"Quit Reposlet" = "Reposlet を終了";
 "Window" = "ウインドウ";
 "Close" = "閉じる";
 "Language" = "言語";
@@ -146,7 +146,7 @@
 "No refs" = "参照なし";
 
 /* Repository workspace */
-"About Git Tag Sync" = "Git Tag Sync について";
+"About Reposlet" = "Reposlet について";
 "Browse folders or search by repository name or path." = "左のフォルダを開くか、名前やパスで検索できます。";
 "Changed files" = "変更ファイル";
 "Checked-out branch" = "チェックアウト中のブランチ";

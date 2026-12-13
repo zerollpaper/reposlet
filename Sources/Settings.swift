@@ -129,7 +129,7 @@ private struct ScheduleSettings: View {
           }
           DatePicker(L("Starting at"), selection: time, displayedComponents: .hourAndMinute)
         case .off:
-          Text(L("Git Tag Sync does not sync automatically. You can always click Sync Now."))
+          Text(L("Reposlet does not sync automatically. You can always click Sync Now."))
             .foregroundStyle(.secondary)
         }
       }
