@@ -197,3 +197,6 @@
 "Search changed files" = "変更ファイルを検索";
 "No matching changed files" = "一致する変更ファイルがありません";
 "%1$d of %2$d changed files" = "変更ファイル %1$d / %2$d 件";
+"Open branch in browser" = "ブランチをブラウザで開く";
+"Open commit in browser" = "コミットをブラウザで開く";
+"Open file in browser" = "ファイルをブラウザで開く";

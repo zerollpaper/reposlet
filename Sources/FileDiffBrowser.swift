@@ -15,6 +15,7 @@ struct FileDiffBrowser: View {
   let source: Source
   let refresh: Int
   let active: Bool
+  var webRevision: RepositoryWebRevision? = nil
 
   @State private var query = ""
   @State private var resultCursor = SearchResultCursor<Entry.ID>()
@@ -182,6 +183,9 @@ struct FileDiffBrowser: View {
         .font(.caption.monospaced()).lineLimit(1).truncationMode(.middle)
         .help(selectedFile.fullPath)
       Spacer(minLength: 0)
+      if case .revision(let file) = selectedFile, let url = webRevision?.fileURL(file) {
+        RepositoryBrowserLink(url: url, title: L("Open file in browser"))
+      }
     }
     .padding(.horizontal, 12)
     .frame(height: 30)

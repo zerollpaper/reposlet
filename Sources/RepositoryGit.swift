@@ -2,9 +2,28 @@ import Darwin
 import Foundation
 
 struct RepositoryBranch: Identifiable, Hashable, Sendable {
-  let id: String
+  let refName: Data
   let tip: String
+  let upstream: Upstream?
 
+  struct Upstream: Hashable, Sendable {
+    let trackingRef: String
+    let remoteName: Data
+    let remoteRef: String
+  }
+
+  func webBranch(remotes: [RepositoryRemoteLink], branches: [RepositoryBranch]) -> RepositoryWebBranch? {
+    guard let ref = String(data: refName, encoding: .utf8) else { return nil }
+    if isRemote { return RepositoryWebBranch.forTrackingRef(ref, remotes: remotes) }
+    guard let upstream,
+          branches.contains(where: { $0.isRemote && $0.refName == Data(upstream.trackingRef.utf8) }),
+          let target = RepositoryWebBranch.forTrackingRef(upstream.trackingRef, remotes: remotes),
+          target.remote.id == upstream.remoteName,
+          target.ref.utf8.elementsEqual(upstream.remoteRef.utf8) else { return nil }
+    return target
+  }
+
+  var id: String { String(decoding: refName, as: UTF8.self) }
   var isRemote: Bool { id.hasPrefix("refs/remotes/") }
   var name: String { String(id.dropFirst(isRemote ? "refs/remotes/".count : "refs/heads/".count)) }
 }
@@ -38,11 +57,20 @@ struct RepositoryGit: Sendable {
       config: filterOverrides(), limit: 4 * 1024 * 1024
     )
     let status = PorcelainParser.parse(statusOutput.data, truncated: statusOutput.truncated)
-    let branches = try run(["for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)", "refs/heads", "refs/remotes"])
-      .text.split(separator: "\n").compactMap { line -> RepositoryBranch? in
-        let fields = line.split(separator: "\0", omittingEmptySubsequences: false)
-        guard fields.count == 3, fields[2].isEmpty else { return nil }
-        return RepositoryBranch(id: String(fields[0]), tip: String(fields[1]))
+    let branchFormat = "%(refname)%00%(objectname)%00%(symref)%00%(upstream)%00%(upstream:remotename)%00%(upstream:remoteref)"
+    let branches = try run(["for-each-ref", "--format=\(branchFormat)", "refs/heads", "refs/remotes"])
+      .data.split(separator: 10).compactMap { line -> RepositoryBranch? in
+        let fields = line.split(separator: 0, omittingEmptySubsequences: false)
+        guard fields.count == 6, fields[2].isEmpty else { return nil }
+        let upstream: RepositoryBranch.Upstream?
+        if let trackingRef = String(data: fields[3], encoding: .utf8), !trackingRef.isEmpty,
+           let remoteRef = String(data: fields[5], encoding: .utf8), !remoteRef.isEmpty, !fields[4].isEmpty {
+          upstream = .init(trackingRef: trackingRef, remoteName: Data(fields[4]), remoteRef: remoteRef)
+        } else {
+          upstream = nil
+        }
+        return RepositoryBranch(refName: Data(fields[0]), tip: String(decoding: fields[1], as: UTF8.self),
+                                upstream: upstream)
       }
     let comparison: RemoteComparison
     if try remoteNames().isEmpty {
@@ -66,8 +94,26 @@ struct RepositoryGit: Sendable {
       guard let output = try? run(["remote", "get-url", "--"], rawArguments: [name]),
             output.data.last == 10,
             let url = String(data: output.data.dropLast(), encoding: .utf8) else { return nil }
-      return RepositoryRemoteLink(name: name, remoteURL: url)
+      let key = Data("remote.".utf8) + name + Data(".fetch".utf8)
+      let specs = try? run(["config", "--null", "--get-all", "--"], exitCodes: [0, 1], rawArguments: [key])
+      let fetchRefspecs = specs?.data.split(separator: 0).compactMap { String(data: $0, encoding: .utf8) } ?? []
+      return RepositoryRemoteLink(name: name, remoteURL: url, fetchRefspecs: fetchRefspecs)
     }
+  }
+
+  func webRevision(_ hash: String, remotes: [RepositoryRemoteLink], preferredRemote: Data?) throws -> RepositoryWebRevision? {
+    guard RepositoryRemoteLink.isObjectID(hash), remotes.contains(where: \.supportsRevisionLinks) else { return nil }
+    let output = try run(["for-each-ref", "--contains", hash, "--format=%(refname)%00%(symref)", "refs/remotes"])
+    let containingRemotes = Set(output.data.split(separator: 10).compactMap { line -> Data? in
+      let fields = line.split(separator: 0, omittingEmptySubsequences: false)
+      guard fields.count == 2, fields[1].isEmpty, let ref = String(data: fields[0], encoding: .utf8) else { return nil }
+      return RepositoryWebBranch.forTrackingRef(ref, remotes: remotes)?.remote.id
+    })
+    let available = remotes.filter { $0.supportsRevisionLinks && containingRemotes.contains($0.id) }
+    let remote = available.first { $0.id == preferredRemote }
+      ?? available.first { $0.id == Data("origin".utf8) }
+      ?? available.first
+    return remote.map { RepositoryWebRevision(remote: $0, hash: hash) }
   }
 
   private func remoteNames() throws -> [Data] {

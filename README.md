@@ -65,6 +65,8 @@ The legacy `-certpbe`/`-keypbe`/`-macalg` options are needed because the keychai
 
 The sidebar opens to your repositories. Expand a folder or search by name or path. Selecting a repository opens the commit graph and diff panes on the right. Click a remote name in the repository header to open its project page in your browser. The branch menu above the graph filters the history. The sidebar uses the same discovery and exclusions as tag sync and flags working-tree changes, local-only commits, and repositories without a remote or fetched refs.
 
+Use the external-link button beside a branch, commit, or selected file to open it in your browser. On supported hosts, a local branch links to its fetched upstream. Commit and file links use a commit ID reachable from fetched remote branches, so they identify a specific revision.
+
 The toolbar shows the selected repository’s name and path. Toggle the sidebar with the button on the left of the toolbar. Drag the handle between history and diffs to resize them.
 
 Press ⌘K to search repositories, ⌘F to filter changed files by name or path, and ⌘R to refresh repositories. In either search field, use ↑ or ↓ to highlight a match, then press Return to open it. Return opens a single match directly, and Escape clears the filter.

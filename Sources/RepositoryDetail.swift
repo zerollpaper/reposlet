@@ -15,6 +15,7 @@ struct RepositoryDetail: View {
   @State private var history: RepositoryHistory?
   @State private var historyError: String?
   @State private var historyLoading = true
+  @State private var loadedWebRevision: (request: WebRevisionRequest, revision: RepositoryWebRevision?)?
   @State private var remoteLinks: [RepositoryRemoteLink] = []
   @Environment(\.openURL) private var openURL
 
@@ -26,6 +27,37 @@ struct RepositoryDetail: View {
     let branch: RepositoryBranch?
     let limit: Int
     let refresh: Int
+  }
+
+  private struct WebRevisionRequest: Equatable {
+    let hash: String
+    let remotes: [RepositoryRemoteLink]
+    let preferredRemote: Data?
+    let refresh: Int
+  }
+
+  private var webRevisionRequest: WebRevisionRequest? {
+    guard active, remoteLinks.contains(where: \.supportsRevisionLinks) else { return nil }
+    let hash: String?
+    let preferredBranch: RepositoryBranch?
+    switch mode {
+    case .commit:
+      hash = selectedCommit?.hash
+      preferredBranch = branch ?? branches.first { $0.id == headBranchID }
+    case .comparison:
+      hash = base == nil ? nil : comparisonBranch?.tip
+      preferredBranch = comparisonBranch
+    case .worktree:
+      return nil
+    }
+    guard let hash else { return nil }
+    let remote = preferredBranch?.webBranch(remotes: remoteLinks, branches: branches)?.remote.id
+    return WebRevisionRequest(hash: hash, remotes: remoteLinks, preferredRemote: remote, refresh: refresh)
+  }
+
+  private var webRevision: RepositoryWebRevision? {
+    guard let loadedWebRevision, loadedWebRevision.request == webRevisionRequest else { return nil }
+    return loadedWebRevision.revision
   }
 
   private var details: RepositorySummary? { summary.flatMap { try? $0.get() } }
@@ -62,6 +94,15 @@ struct RepositoryDetail: View {
       let links = await Task.detached(priority: .utility) { (try? git.remoteLinks()) ?? [] }.value
       guard !Task.isCancelled else { return }
       remoteLinks = links
+    }
+    .task(id: webRevisionRequest) {
+      guard let request = webRevisionRequest else { return }
+      let repository = git
+      let revision = await Task.detached(priority: .utility) {
+        try? repository.webRevision(request.hash, remotes: request.remotes, preferredRemote: request.preferredRemote)
+      }.value
+      guard !Task.isCancelled else { return }
+      loadedWebRevision = (request, revision)
     }
     .onChange(of: branches, initial: true) { _, current in
       guard details != nil else { return }
@@ -135,6 +176,11 @@ struct RepositoryDetail: View {
     }
   }
 
+  private func branchURL(_ branch: RepositoryBranch?) -> URL? {
+    guard let target = branch?.webBranch(remotes: remoteLinks, branches: branches) else { return nil }
+    return target.remote.branchURL(target.ref)
+  }
+
   private var historyPane: some View {
     VStack(alignment: .leading, spacing: 0) {
       HStack(spacing: 10) {
@@ -154,6 +200,9 @@ struct RepositoryDetail: View {
         .pickerStyle(.menu)
         .buttonStyle(.borderless)
         .frame(maxWidth: 215, alignment: .trailing)
+        if let url = branchURL(branch) {
+          RepositoryBrowserLink(url: url, title: L("Open branch in browser"))
+        }
       }
       .controlSize(.small)
       .padding(.horizontal, 14)
@@ -244,7 +293,8 @@ struct RepositoryDetail: View {
   }
 
   private func revisionFiles(_ comparison: RevisionComparison) -> some View {
-    FileDiffBrowser(git: git, source: .revision(comparison), refresh: refresh, active: active).id(comparison)
+    FileDiffBrowser(git: git, source: .revision(comparison), refresh: refresh, active: active, webRevision: webRevision)
+      .id(comparison)
   }
 
   private func diffPlaceholder(_ message: String, description: String? = nil) -> some View {
@@ -257,6 +307,9 @@ struct RepositoryDetail: View {
         .padding(.horizontal, 6).padding(.vertical, 3)
         .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 4))
         .help(commit.hash)
+      if let url = webRevision?.commitURL {
+        RepositoryBrowserLink(url: url, title: L("Open commit in browser"))
+      }
       Text(commit.commit.author).font(.callout)
       Text(displayDate(commit.commit.date)).font(.caption).foregroundStyle(.secondary)
       Spacer()
@@ -305,6 +358,9 @@ struct RepositoryDetail: View {
       }
       .frame(maxWidth: 250)
       .help(comparisonBranch?.name ?? L("Select a branch"))
+      if let url = branchURL(comparisonBranch) {
+        RepositoryBrowserLink(url: url, title: L("Open branch in browser"))
+      }
       Spacer(minLength: 0)
       Image(systemName: "info.circle")
         .foregroundStyle(.secondary)

@@ -89,6 +89,7 @@ import Foundation
     try checkRevisionFiles(in: noRemote)
     try checkDiffFileTree()
     try checkRemoteLinks(in: noRemote)
+    try checkWebRevisionLinks(in: repo, root: root, experiment: experiment, localOnly: merge)
 
     try write("staged\n", "tracked file", in: repo)
     try git(repo, "add", "--", "tracked file")
@@ -295,6 +296,79 @@ import Foundation
       try expect(link?.url.path == "/team/repo-\(index)", "Preserve the exact Git name for each remote")
     }
     try expect(!rawLinks.contains { $0.name == "newline" }, "Reject a trailing newline in a configured URL")
+  }
+
+  private static func checkWebRevisionLinks(in folder: URL, root: String, experiment: String, localOnly: String) throws {
+    let gitRepo = RepositoryGit(path: folder.path)
+    try git(folder, "remote", "set-url", "origin", "git@github.com:team/project.git")
+    try git(folder, "remote", "add", "review", "https://user:secret@gitlab.com/team/review.git?token=secret")
+    try git(folder, "config", "--replace-all", "remote.review.fetch", "+refs/heads/releases/*:refs/remotes/review/saved/*")
+    try git(folder, "config", "--add", "remote.review.fetch", "^refs/heads/releases/private/*")
+    try git(folder, "update-ref", "refs/remotes/review/saved/v1/topic", experiment)
+    try git(folder, "update-ref", "refs/remotes/review/saved/private/hidden", experiment)
+    try git(folder, "config", "branch.experiment.remote", "review")
+    try git(folder, "config", "branch.experiment.merge", "refs/heads/releases/v1/topic")
+    try git(folder, "config", "branch.experiment-copy.remote", "review")
+    try git(folder, "config", "branch.experiment-copy.merge", "refs/heads/releases/deleted")
+    try git(folder, "branch", "excluded-upstream", experiment)
+    try git(folder, "config", "branch.excluded-upstream.remote", "review")
+    try git(folder, "config", "branch.excluded-upstream.merge", "refs/heads/releases/private/hidden")
+
+    let invalidRef = Data("refs/remotes/origin/invalid-".utf8) + Data([0xFF])
+    let packed = Data((root + " ").utf8) + invalidRef + Data([10])
+    try packed.write(to: folder.appendingPathComponent(".git/packed-refs"))
+    let remotes = try gitRepo.remoteLinks()
+    let branches = try gitRepo.summary().branches
+    let invalid = branches.first { $0.refName == invalidRef }
+    try expect(invalid != nil && invalid?.webBranch(remotes: remotes, branches: branches) == nil,
+               "Do not send a lossy non-UTF-8 branch name to the browser")
+    func branchLink(_ id: String) -> URL? {
+      guard let branch = branches.first(where: { $0.id == id }),
+            let target = branch.webBranch(remotes: remotes, branches: branches) else { return nil }
+      return target.remote.branchURL(target.ref)
+    }
+    let releaseURL = "https://gitlab.com/team/review/-/tree/releases/v1/topic?ref_type=heads"
+    try expect(branchLink("refs/heads/experiment")?.absoluteString == releaseURL,
+               "Use the configured remote and original upstream name")
+    try expect(branchLink("refs/remotes/review/saved/v1/topic")?.absoluteString == releaseURL,
+               "Reverse a custom fetch refspec for a fetched branch")
+    try expect(branchLink("refs/heads/experiment-copy") == nil,
+               "Do not link a local branch whose upstream ref is missing")
+    try expect(branchLink("refs/remotes/review/saved/private/hidden") == nil &&
+               branchLink("refs/heads/excluded-upstream") == nil, "Respect a negative fetch refspec in both branch lists")
+    try expect(branchLink("refs/heads/main")?.absoluteString == "https://github.com/team/project/tree/main",
+               "A branch that is ahead still links to its upstream branch page")
+
+    let preferred = try gitRepo.webRevision(root, remotes: remotes, preferredRemote: Data("review".utf8))
+    try expect(preferred?.commitURL?.absoluteString == "https://gitlab.com/team/review/-/commit/" + root,
+               "Prefer the selected branch's remote when the commit is present on multiple remotes")
+    let fallback = try gitRepo.webRevision(root, remotes: remotes, preferredRemote: nil)
+    try expect(fallback?.commitURL?.absoluteString == "https://github.com/team/project/commit/" + root,
+               "Prefer origin when no remote is selected")
+    try expect(gitRepo.webRevision(localOnly, remotes: remotes, preferredRemote: nil) == nil,
+               "Do not link a local-only commit")
+    try expect(gitRepo.webRevision("--all", remotes: remotes, preferredRemote: nil) == nil,
+               "Accept only full object IDs")
+
+    let path = Data("nested/新 #?%.md".utf8)
+    let renamed = RevisionFile(pathBytes: path, originalPathBytes: Data("old.md".utf8), statusLetter: "R")
+    try expect(fallback?.fileURL(renamed)?.absoluteString ==
+               "https://github.com/team/project/blob/" + root + "/nested/%E6%96%B0%20%23%3F%25.md",
+               "Encode path characters and use the destination of a rename")
+    let deleted = RevisionFile(pathBytes: path, originalPathBytes: nil, statusLetter: "D")
+    try expect(fallback?.fileURL(deleted) == nil, "Do not link a file deleted in the displayed revision")
+
+    let overleaf = RepositoryRemoteLink(name: Data("overleaf".utf8), remoteURL: "https://git.overleaf.com/12345")!
+    try expect(overleaf.branchURL("refs/heads/main") == nil && overleaf.commitURL(root) == nil,
+               "Keep the project link for Overleaf without inventing revision routes")
+    let bitbucket = RepositoryRemoteLink(name: Data("bitbucket".utf8), remoteURL: "git@bitbucket.org:team/project.git")!
+    try expect(bitbucket.branchURL("refs/heads/main")?.absoluteString == "https://bitbucket.org/team/project/src/main",
+               "Use Bitbucket's source view for supported branch names")
+    try expect(bitbucket.branchURL("refs/heads/feature/slash") == nil && bitbucket.fileURL(path, at: root) != nil,
+               "Do not offer an unsupported Bitbucket branch URL")
+    let codeberg = RepositoryRemoteLink(name: Data("codeberg".utf8), remoteURL: "git@codeberg.org:team/project.git")!
+    try expect(codeberg.branchURL("refs/heads/review/次")?.absoluteString == "https://codeberg.org/team/project/src/branch/review/%E6%AC%A1",
+               "Encode non-ASCII branch names while preserving slashes")
   }
 
   private static func expect(_ condition: @autoclosure () throws -> Bool, _ message: String) throws {

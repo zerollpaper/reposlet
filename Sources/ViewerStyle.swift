@@ -164,3 +164,19 @@ private struct SearchArrowEvents: NSViewRepresentable {
     }
   }
 }
+
+struct RepositoryBrowserLink: View {
+  let url: URL
+  let title: String
+
+  var body: some View {
+    Link(destination: url) {
+      Label(title, systemImage: "arrow.up.right.square")
+        .labelStyle(.iconOnly)
+        .frame(minWidth: 22, minHeight: 22)
+    }
+    .buttonStyle(.borderless)
+    .fixedSize()
+    .help(title + " · " + url.absoluteString)
+  }
+}
