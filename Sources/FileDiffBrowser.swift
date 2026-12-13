@@ -132,14 +132,8 @@ struct FileDiffBrowser: View {
               .frame(height: pane.size.height, alignment: .topLeading)
               .frame(minWidth: 150, idealWidth: 215, maxWidth: 260)
             VStack(alignment: .leading, spacing: 0) {
-              if let selectedFile {
-                Text(selectedFile.fullPath)
-                  .font(.caption.monospaced()).lineLimit(1).truncationMode(.middle)
-                  .help(selectedFile.fullPath)
-                  .padding(.horizontal, 12)
-                  .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
-                Divider()
-              }
+              fileHeader(selectedFile)
+              Divider()
               VStack(spacing: 0) { patchContent(request) }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -156,6 +150,21 @@ struct FileDiffBrowser: View {
     }
   }
 
+  private func fileHeader(_ selectedFile: Entry?) -> some View {
+    HStack(spacing: 7) {
+      if let selectedFile {
+        Image(systemName: "doc.text").foregroundStyle(.secondary).accessibilityHidden(true)
+        Text(selectedFile.fullPath)
+          .font(.caption.monospaced()).lineLimit(1).truncationMode(.middle)
+          .help(selectedFile.fullPath)
+      }
+      Spacer(minLength: 0)
+    }
+    .padding(.horizontal, 12)
+    .frame(height: 30)
+    .background(Color(nsColor: .windowBackgroundColor).opacity(0.55))
+  }
+
   private func fileList(_ files: [Entry]) -> some View {
     VStack(alignment: .leading, spacing: 0) {
       Text(L("Changed files (%d)", files.count))
@@ -170,10 +179,10 @@ struct FileDiffBrowser: View {
         case .revision:
           fileTree(files)
         case .worktree(let changes):
-          ForEach([ChangeArea.staged, .unstaged, .untracked, .unmerged], id: \.self) { area in
+          ForEach(ChangeArea.diffOrder, id: \.self) { area in
             let group = changes.filter { $0.area == area }.map(Entry.worktree)
             if !group.isEmpty {
-              Section(changeLabel(area)) { fileTree(group, area: area) }
+              Section(area.diffLabel) { fileTree(group, area: area) }
             }
           }
         }
@@ -266,15 +275,6 @@ struct FileDiffBrowser: View {
     }
   }
 
-  private func changeLabel(_ area: ChangeArea) -> String {
-    switch area {
-    case .staged: L("Staged")
-    case .unstaged: L("Unstaged")
-    case .untracked: L("Untracked")
-    case .unmerged: L("Conflict")
-    }
-  }
-
   @ViewBuilder private func patchContent(_ request: PatchRequest) -> some View {
     if request.target == nil {
       ContentUnavailableView(L("Select a changed file"), systemImage: "doc.text.magnifyingglass")
@@ -320,6 +320,19 @@ struct FileDiffBrowser: View {
     let result = await Task.detached(priority: .userInitiated) { Result { try git.patch(for: target) } }.value
     guard !Task.isCancelled else { return }
     loadedPatch = LoadedPatch(request: request, result: result)
+  }
+}
+
+extension ChangeArea {
+  static let diffOrder: [Self] = [.staged, .unstaged, .untracked, .unmerged]
+
+  var diffLabel: String {
+    switch self {
+    case .staged: L("Staged")
+    case .unstaged: L("Unstaged")
+    case .untracked: L("Untracked")
+    case .unmerged: L("Conflict")
+    }
   }
 }
 

@@ -156,49 +156,78 @@ struct RepositoryDetail: View {
 
   private var diffPane: some View {
     VStack(alignment: .leading, spacing: 0) {
-      HStack(spacing: 10) {
-        Label(L("Diff"), systemImage: "plus.forwardslash.minus").font(.headline)
-          .accessibilityAddTraits(.isHeader)
-        Spacer()
-        Picker(L("Diff"), selection: $mode) {
-          Text(L("Commit")).tag(DiffMode.commit)
-          Text(L("Working tree")).tag(DiffMode.worktree)
-          Text(L("Branch comparison")).tag(DiffMode.comparison)
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .fixedSize()
-      }
-      .padding(.horizontal, 14)
-      .frame(height: 38)
-      .background(.bar)
+      diffToolbar
       Divider()
+      diffContext
+        .padding(.horizontal, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: 38)
+        .background(Color(nsColor: .windowBackgroundColor).opacity(0.55))
+      Divider()
+      GeometryReader { pane in
+        diffContent.frame(width: pane.size.width, height: pane.size.height)
+      }
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+  }
 
-      switch mode {
-      case .commit:
-        if let selectedCommit {
-          commitContext(selectedCommit)
-          Divider()
-          revisionFiles(.commit(selectedCommit.hash))
-        } else {
-          diffPlaceholder(L("Select a commit"))
-        }
-      case .worktree:
-        if let details {
-          FileDiffBrowser(git: git, source: .worktree(details.status.changes), refresh: refresh)
-        } else if case .failure = summary {
-          diffPlaceholder(L("Status unavailable"))
-        } else {
-          diffPlaceholder(L("Reading status…"))
-        }
-      case .comparison:
-        comparisonControls
-        Divider()
-        if let base, let comparisonBranch {
-          revisionFiles(.branches(base: base.tip, tip: comparisonBranch.tip))
-        } else {
-          diffPlaceholder(comparisonBranch == nil ? L("Select a branch") : L("Select a base branch"))
-        }
+  private var diffToolbar: some View {
+    HStack(spacing: 10) {
+      Label(L("Diff"), systemImage: "plus.forwardslash.minus").font(.headline)
+        .accessibilityAddTraits(.isHeader)
+      Spacer()
+      Picker(L("Diff"), selection: $mode) {
+        Text(L("Commit")).tag(DiffMode.commit)
+        Text(L("Working tree")).tag(DiffMode.worktree)
+        Text(L("Branch comparison")).tag(DiffMode.comparison)
+      }
+      .pickerStyle(.segmented)
+      .labelsHidden()
+      .fixedSize()
+    }
+    .padding(.horizontal, 14)
+    .frame(height: 38)
+    .background(.bar)
+  }
+
+  @ViewBuilder private var diffContext: some View {
+    switch mode {
+    case .commit:
+      if let selectedCommit {
+        commitContext(selectedCommit)
+      } else {
+        Label(L("Select a commit"), systemImage: "point.3.connected.trianglepath.dotted")
+          .font(.callout).foregroundStyle(.secondary)
+      }
+    case .worktree:
+      worktreeContext
+    case .comparison:
+      comparisonControls
+    }
+  }
+
+  @ViewBuilder private var diffContent: some View {
+    switch mode {
+    case .commit:
+      if let selectedCommit {
+        revisionFiles(.commit(selectedCommit.hash))
+      } else {
+        diffPlaceholder(L("Select a commit"), description: L("Choose a commit in the history to see its changed files."))
+      }
+    case .worktree:
+      if let details {
+        FileDiffBrowser(git: git, source: .worktree(details.status.changes), refresh: refresh)
+      } else if case .failure = summary {
+        diffPlaceholder(L("Status unavailable"))
+      } else {
+        ProgressView(L("Reading status…")).controlSize(.small)
+      }
+    case .comparison:
+      if let base, let comparisonBranch {
+        revisionFiles(.branches(base: base.tip, tip: comparisonBranch.tip))
+      } else {
+        diffPlaceholder(comparisonBranch == nil ? L("Select a branch") : L("Select a base branch"),
+                        description: L("Changes from the common ancestor to the selected branch."))
       }
     }
   }
@@ -207,8 +236,8 @@ struct RepositoryDetail: View {
     FileDiffBrowser(git: git, source: .revision(comparison), refresh: refresh).id(comparison)
   }
 
-  private func diffPlaceholder(_ message: String) -> some View {
-    ContentUnavailableView(message, systemImage: "doc.text.magnifyingglass")
+  private func diffPlaceholder(_ message: String, description: String? = nil) -> some View {
+    ContentUnavailableView(message, systemImage: "doc.text.magnifyingglass", description: description.map { Text($0) })
   }
 
   private func commitContext(_ commit: GraphCommit) -> some View {
@@ -217,36 +246,62 @@ struct RepositoryDetail: View {
         .padding(.horizontal, 6).padding(.vertical, 3)
         .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 4))
         .help(commit.hash)
-      Text(commit.commit.author).font(.caption)
+      Text(commit.commit.author).font(.callout)
       Text(displayDate(commit.commit.date)).font(.caption).foregroundStyle(.secondary)
       Spacer()
       Text(commit.parents.isEmpty ? L("Diff for root commit") : L("Diff against first parent"))
         .font(.caption).foregroundStyle(.secondary)
     }
     .lineLimit(1)
-    .padding(.horizontal, 14)
-    .frame(height: 31)
+  }
+
+  private var worktreeContext: some View {
+    let groups = Dictionary(grouping: details?.status.changes ?? [], by: \.area)
+    return HStack(spacing: 8) {
+      Label(L("Uncommitted changes"), systemImage: "square.and.pencil")
+        .font(.callout)
+        .foregroundStyle(.secondary)
+      Spacer(minLength: 4)
+      if details?.status.didHitLimit == true {
+        Label(L("Showing a partial list"), systemImage: "ellipsis.circle")
+          .font(.caption).foregroundStyle(.secondary)
+      } else {
+        ForEach(ChangeArea.diffOrder, id: \.self) { area in
+          if let files = groups[area] {
+            Text(L("%1$@ %2$d", area.diffLabel, files.count))
+              .font(.caption.weight(.medium).monospacedDigit())
+              .padding(.horizontal, 7).padding(.vertical, 3)
+              .background(.quaternary.opacity(0.7), in: RoundedRectangle(cornerRadius: 4))
+          }
+        }
+      }
+    }
+    .lineLimit(1)
   }
 
   private var comparisonControls: some View {
-    VStack(alignment: .leading, spacing: 5) {
-      HStack(spacing: 9) {
-        Picker(L("Base branch"), selection: $baseID) {
-          Text(L("Select a base branch")).tag(nil as String?)
-          branchOptions(branches.filter { $0.id != comparisonBranchID })
-        }
-        Image(systemName: "arrow.right").foregroundStyle(.secondary).accessibilityHidden(true)
-        Picker(L("Compare branch"), selection: $comparisonBranchID) {
-          Text(L("Select a branch")).tag(nil as String?)
-          branchOptions(branches)
-        }
+    HStack(spacing: 9) {
+      Picker(L("Base branch"), selection: $baseID) {
+        Text(L("Choose…")).tag(nil as String?)
+        branchOptions(branches.filter { $0.id != comparisonBranchID })
       }
-      .controlSize(.small)
-      Text(L("Changes from the common ancestor to the selected branch."))
-        .font(.caption).foregroundStyle(.secondary)
+      .frame(maxWidth: 250)
+      .help(base?.name ?? L("Select a base branch"))
+      Image(systemName: "arrow.right").foregroundStyle(.secondary).accessibilityHidden(true)
+      Picker(L("Compare branch"), selection: $comparisonBranchID) {
+        Text(L("Choose…")).tag(nil as String?)
+        branchOptions(branches)
+      }
+      .frame(maxWidth: 250)
+      .help(comparisonBranch?.name ?? L("Select a branch"))
+      Spacer(minLength: 0)
+      Image(systemName: "info.circle")
+        .foregroundStyle(.secondary)
+        .help(L("Changes from the common ancestor to the selected branch."))
+        .accessibilityLabel(L("Changes from the common ancestor to the selected branch."))
     }
-    .padding(.horizontal, 14)
-    .padding(.vertical, 8)
+    .controlSize(.small)
+    .lineLimit(1)
   }
 
   @MainActor private func loadHistory() async {
@@ -313,7 +368,7 @@ private struct HistoryDiffSplit<History: View, Diff: View>: View {
             @unknown default: break
             }
           }
-        diff.frame(height: height - upperHeight)
+        diff.frame(height: height - upperHeight, alignment: .topLeading)
       }
       .coordinateSpace(name: splitSpace)
     }

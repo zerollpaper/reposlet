@@ -101,7 +101,7 @@
 "%d local-only commits" = "ローカルのみ %d コミット";
 "(No subject)" = "（件名なし）";
 "All branches" = "すべてのブランチ";
-"Base branch" = "比較元のブランチ";
+"Base branch" = "比較元";
 "Branch" = "ブランチ";
 "Branch comparison" = "ブランチ比較";
 "Changes from the common ancestor to the selected branch." = "共通の祖先から、選んだブランチの先端までの差分です。";
@@ -181,3 +181,8 @@
 "Renamed file" = "ファイル名を変更";
 "Select a changed file" = "変更ファイルを選択";
 "%1$@, %2$d changed files" = "%1$@、変更 %2$d ファイル";
+"%1$@ %2$d" = "%1$@ %2$d";
+"Choose a commit in the history to see its changed files." = "上の履歴でコミットを選ぶと、変更ファイルが表示されます。";
+"Choose…" = "選択…";
+"Uncommitted changes" = "未コミットの変更";
+"Showing a partial list" = "変更の一部を表示中";
