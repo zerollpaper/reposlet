@@ -200,3 +200,6 @@
 "Open branch in browser" = "ブランチをブラウザで開く";
 "Open commit in browser" = "コミットをブラウザで開く";
 "Open file in browser" = "ファイルをブラウザで開く";
+
+"No branch label on this line" = "この線にブランチ名のラベルはありません";
+"Leads to %@" = "下に %@";

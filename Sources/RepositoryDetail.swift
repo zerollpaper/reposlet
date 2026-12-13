@@ -211,7 +211,7 @@ struct RepositoryDetail: View {
         ContentUnavailableView(L("History unavailable"), systemImage: "exclamationmark.circle",
                                description: Text(historyError))
       } else if let history, !history.commits.isEmpty {
-        CommitGraph(history: history, selection: $selectedCommitID) { mode = .commit }
+        CommitGraph(history: history, branches: branches, selection: $selectedCommitID) { mode = .commit }
       } else if !historyLoading {
         ContentUnavailableView(L("No commits"), systemImage: "clock")
       } else {

@@ -2,8 +2,16 @@ import SwiftUI
 
 struct CommitGraph: View {
   let history: RepositoryHistory
+  let branches: [RepositoryBranch]
   @Binding var selection: String?
   let onSelect: () -> Void
+
+  @State private var hoveredLane: LaneHover?
+
+  private struct LaneHover: Equatable {
+    let commitID: String
+    let lane: Int
+  }
 
   private let rowHeight: CGFloat = 34
   private let horizontalInset: CGFloat = 14
@@ -17,6 +25,8 @@ struct CommitGraph: View {
   }
 
   private func graph(availableWidth: CGFloat) -> some View {
+    let rowColors = CommitGraphRowColors.assign(commits: history.commits, lanes: history.lanes)
+    let labelsByLane = CommitGraphRowColors.branchLabels(commits: history.commits, rows: rowColors, branches: branches)
     let laneCount = CGFloat(history.lanes.map(\.width).max() ?? 1)
     let laneSpacing = min(13, 150 / laneCount)
     let width = max(38, laneCount * laneSpacing + 12)
@@ -44,14 +54,31 @@ struct CommitGraph: View {
         ForEach(Array(history.commits.enumerated()), id: \.element.id) { index, node in
           let row = history.lanes[index]
           let joinsPrevious = index > 0 && history.lanes[index - 1].edges.contains { $0.to == row.column }
+          let drawing = CommitGraphDrawing(row: row, colors: rowColors[index], joinsPreviousRow: joinsPrevious,
+                                           spacing: laneSpacing, height: rowHeight)
           HStack(spacing: 9) {
-            lanes(row, joinsPreviousRow: joinsPrevious, laneSpacing: laneSpacing, selected: selection == node.id)
+            lanes(drawing, selected: selection == node.id)
               .frame(width: width, height: rowHeight)
+              .contentShape(Rectangle())
+              .onContinuousHover { phase in
+                switch phase {
+                case .active(let point):
+                  let lane = drawing.lane(at: point, preferred: hoveredLane?.lane)
+                  if let lane {
+                    let next = LaneHover(commitID: node.id, lane: lane)
+                    if hoveredLane != next { hoveredLane = next }
+                  } else {
+                    clearHover(on: node.id)
+                  }
+                case .ended:
+                  clearHover(on: node.id)
+                }
+              }
               .accessibilityHidden(true)
             Text(node.commit.subject.isEmpty ? L("(No subject)") : node.commit.subject)
               .font(.callout.weight(selection == node.id ? .medium : .regular)).lineLimit(1).layoutPriority(1)
             Spacer(minLength: 0)
-            references(node.commit.refs, compact: compactRefs)
+            references(node.commit.refs, compact: compactRefs, color: laneColor(rowColors[index].node))
             Text(node.commit.shortHash)
               .font(.caption.monospaced()).foregroundStyle(.secondary)
               .frame(width: hashWidth, alignment: .leading)
@@ -60,11 +87,22 @@ struct CommitGraph: View {
               .lineLimit(1).frame(width: dateWidth, alignment: .trailing)
           }
           .frame(height: rowHeight)
+          .overlay(alignment: .leading) {
+            if let hover = hoveredLane, hover.commitID == node.id {
+              let labels = labelsByLane[hover.lane] ?? []
+              let names = CommitGraphRowColors.visibleBranchNames(in: labels, at: index)
+              let upcoming = names.isEmpty ? labels.min(by: { $0.tipRow < $1.tipRow })?.name : nil
+              laneLabel(hover.lane, names: names, upcoming: upcoming)
+                .offset(x: width + 8)
+                .allowsHitTesting(false)
+            }
+          }
+          .onDisappear { clearHover(on: node.id) }
           .contentShape(Rectangle())
           .listRowInsets(EdgeInsets(top: 0, leading: horizontalInset, bottom: 0, trailing: horizontalInset))
           .listRowSeparator(.hidden)
           .tag(node.id)
-          .help("\(node.commit.subject)\n\(node.commit.author) · \(displayDate(node.commit.date))")
+          .help(hoveredLane?.commitID == node.id ? "" : "\(node.commit.subject)\n\(node.commit.author) · \(displayDate(node.commit.date))")
         }
       }
       .listStyle(.plain)
@@ -72,7 +110,7 @@ struct CommitGraph: View {
     }
   }
 
-  private func references(_ refs: [String], compact: Bool) -> some View {
+  private func references(_ refs: [String], compact: Bool, color: Color) -> some View {
     let limit = compact ? 1 : 2
     return HStack(spacing: 4) {
       ForEach(Array(refs.prefix(limit).enumerated()), id: \.offset) { _, ref in
@@ -80,8 +118,8 @@ struct CommitGraph: View {
           .lineLimit(1).truncationMode(.middle)
           .frame(maxWidth: compact ? 76 : 128).fixedSize(horizontal: true, vertical: false)
           .padding(.horizontal, 5).padding(.vertical, 2)
-          .foregroundStyle(ref.hasPrefix("HEAD") ? Color.accentColor : .secondary)
-          .background(Color.accentColor.opacity(ref.hasPrefix("HEAD") ? 0.16 : 0.08),
+          .foregroundStyle(ref.hasPrefix("HEAD") ? Color.accentColor : .primary)
+          .background(color.opacity(0.15),
                       in: Capsule())
       }
       if refs.count > limit { Text("+\(refs.count - limit)").fixedSize().foregroundStyle(.secondary) }
@@ -92,34 +130,57 @@ struct CommitGraph: View {
     .accessibilityLabel(refs.joined(separator: ", "))
   }
 
-  private func lanes(_ row: GraphLaneRow, joinsPreviousRow: Bool,
-                     laneSpacing: CGFloat, selected: Bool) -> some View {
-    Canvas { context, size in
-      let center = size.height / 2
-      func x(_ column: Int) -> CGFloat { 8 + CGFloat(column) * laneSpacing }
+  private func clearHover(on commitID: String) {
+    if hoveredLane?.commitID == commitID { hoveredLane = nil }
+  }
 
-      var lines = Path()
-      for edge in row.edges {
-        let start = CGPoint(x: x(edge.from), y: edge.fromNode ? center : 0)
-        let end = CGPoint(x: x(edge.to), y: size.height)
-        lines.move(to: start)
-        if edge.from == edge.to {
-          lines.addLine(to: end)
-        } else {
-          let bend = (start.y + end.y) / 2
-          lines.addCurve(to: end, control1: CGPoint(x: start.x, y: bend), control2: CGPoint(x: end.x, y: bend))
+  private func laneLabel(_ lane: Int, names: [String], upcoming: String?) -> some View {
+    let fallback = upcoming.map { L("Leads to %@", $0) } ?? L("No branch label on this line")
+    let text = names.isEmpty ? fallback : names.prefix(2).joined(separator: ", ")
+    return HStack(spacing: 6) {
+      Circle().fill(laneColor(lane)).frame(width: 6, height: 6).accessibilityHidden(true)
+      Text(text)
+        .lineLimit(1)
+        .truncationMode(.middle)
+      if names.count > 2 { Text("+\(names.count - 2)").foregroundStyle(.secondary) }
+    }
+    .font(.caption.weight(.medium))
+    .padding(.horizontal, 8)
+    .padding(.vertical, 4)
+    .frame(maxWidth: 280)
+    .fixedSize(horizontal: true, vertical: true)
+    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
+    .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(laneColor(lane).opacity(0.45)) }
+    .shadow(color: .black.opacity(0.22), radius: 4, y: 2)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(names.isEmpty ? fallback : names.joined(separator: ", "))
+  }
+
+  private func laneColor(_ index: Int) -> Color {
+    let branches: [Color] = [.teal, .purple, .orange, .pink, .indigo]
+    return index == 0 ? .accentColor : branches[(index - 1) % branches.count]
+  }
+
+  private func lanes(_ drawing: CommitGraphDrawing, selected: Bool) -> some View {
+    Canvas { context, _ in
+      let highlighted = hoveredLane?.lane
+      for lane in drawing.paths.keys.sorted() where lane != highlighted {
+        if let path = drawing.paths[lane] {
+          context.stroke(path, with: .color(laneColor(lane).opacity(0.8)), lineWidth: 1.5)
         }
       }
-      if joinsPreviousRow {
-        lines.move(to: CGPoint(x: x(row.column), y: 0))
-        lines.addLine(to: CGPoint(x: x(row.column), y: center))
+      if let highlighted, let path = drawing.paths[highlighted] {
+        let color = laneColor(highlighted)
+        context.stroke(path, with: .color(color.opacity(0.24)), lineWidth: 5)
+        context.stroke(path, with: .color(color), lineWidth: 2.5)
       }
-      context.stroke(lines, with: .color(.accentColor.opacity(0.65)), lineWidth: 1.5)
-      let radius = min(selected ? 5.0 : 3.4, laneSpacing / 2)
-      let dot = CGRect(x: x(row.column) - radius, y: center - radius, width: 2 * radius, height: 2 * radius)
-      context.fill(Path(ellipseIn: dot), with: .color(.accentColor))
-      if selected {
-        context.stroke(Path(ellipseIn: dot.insetBy(dx: -2, dy: -2)), with: .color(.accentColor.opacity(0.6)), lineWidth: 1)
+      let emphasized = highlighted == drawing.nodeLane
+      let radius = min(selected || emphasized ? 5.0 : 3.4, drawing.spacing / 2)
+      let dot = CGRect(x: drawing.node.x - radius, y: drawing.node.y - radius, width: 2 * radius, height: 2 * radius)
+      let nodeColor = laneColor(drawing.nodeLane)
+      context.fill(Path(ellipseIn: dot), with: .color(nodeColor))
+      if selected || emphasized {
+        context.stroke(Path(ellipseIn: dot.insetBy(dx: -2, dy: -2)), with: .color(nodeColor.opacity(0.6)), lineWidth: 1)
       }
     }
   }

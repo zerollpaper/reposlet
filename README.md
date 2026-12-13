@@ -69,6 +69,8 @@ Use the external-link button beside a branch, commit, or selected file to open i
 
 The toolbar shows the selected repository’s name and path. Toggle the sidebar with the button on the left of the toolbar. Drag the handle between history and diffs to resize them.
 
+The history graph uses color to help trace branches. Hover over a line or commit dot to highlight that path and see its branch labels.
+
 Press ⌘K to search repositories, ⌘F to filter changed files by name or path, and ⌘R to refresh repositories. In either search field, use ↑ or ↓ to highlight a match, then press Return to open it. Return opens a single match directly, and Escape clears the filter.
 
 The **Finder Tags** section of the sidebar opens the tag management pages:

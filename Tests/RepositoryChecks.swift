@@ -71,6 +71,7 @@ import Foundation
     try expect(all.commits.first?.id == merge && all.commits.first?.parents.count == 2,
                "The merge precedes both parents in topological order")
     try expect(all.lanes.first?.edges.filter(\.fromNode).count == 2, "The merge graph has both parent edges")
+    try checkGraphColorsAndHover(all, main: merge, experiment: experiment, branches: summary.branches)
     let shortHistory = try main.history(branch: branch, limit: 1)
     try expect(shortHistory.commits.first?.id == experiment && shortHistory.hasMore, "Filter and page a branch")
     let rootFiles = try main.changedFiles(in: .commit(root))
@@ -248,6 +249,31 @@ import Foundation
                "Collapsing keeps the folder row and hides its descendants")
     try expect(folded.contains { $0.id == .file(1) } && folded.contains { $0.id == .file(4) },
                "Collapsing one folder leaves sibling changes visible")
+  }
+
+  private static func checkGraphColorsAndHover(
+    _ history: RepositoryHistory, main: String, experiment: String, branches: [RepositoryBranch]
+  ) throws {
+    let rows = CommitGraphRowColors.assign(commits: history.commits, lanes: history.lanes)
+    let mainIndex = history.commits.firstIndex { $0.id == main }!
+    let experimentIndex = history.commits.firstIndex { $0.id == experiment }!
+    let side = rows[experimentIndex].node
+    try expect(rows[mainIndex].node == 0 && side != 0, "Use distinct lane colors for the first parent and merged branch")
+    let labels = CommitGraphRowColors.branchLabels(commits: history.commits, rows: rows, branches: branches)
+    let mainNames = CommitGraphRowColors.visibleBranchNames(in: labels[0] ?? [], at: mainIndex)
+    let sideNames = CommitGraphRowColors.visibleBranchNames(in: labels[side] ?? [], at: experimentIndex)
+    try expect(mainNames == ["main"] && sideNames.contains("experiment") && sideNames.contains("origin/experiment"),
+               "Name each lane from branch tips without attaching an older remote to a newer commit")
+    let oldestNames = CommitGraphRowColors.visibleBranchNames(in: labels[0] ?? [], at: history.commits.count - 1)
+    try expect(oldestNames.contains("origin/main"), "Show the upstream name once the graph reaches its tip")
+
+    let row = history.lanes[mainIndex]
+    let drawing = CommitGraphDrawing(row: row, colors: rows[mainIndex], joinsPreviousRow: false, spacing: 13, height: 34)
+    try expect(drawing.lane(at: drawing.node, preferred: side) == 0, "A pointer on the merge node favors that node")
+    let sideEdge = zip(row.edges, rows[mainIndex].edges).first { $0.0.fromNode && $0.1 == side }!.0
+    let nearSide = CGPoint(x: 8 + CGFloat(sideEdge.to) * 13, y: 33)
+    try expect(drawing.lane(at: nearSide, preferred: 0) == side, "Hit the merge curve near its second parent")
+    try expect(drawing.lane(at: CGPoint(x: 110, y: 17), preferred: side) == nil, "Ignore blank graph space")
   }
 
   private static func checkRemoteLinks(in folder: URL) throws {
