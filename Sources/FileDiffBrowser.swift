@@ -17,6 +17,7 @@ struct FileDiffBrowser: View {
   let active: Bool
 
   @State private var query = ""
+  @State private var resultCursor = SearchResultCursor<Entry.ID>()
   @FocusState private var searchFocused: Bool
   @State private var selection: Entry.ID?
   @State private var collapsedFolders: Set<FolderID> = []
@@ -187,17 +188,45 @@ struct FileDiffBrowser: View {
     .background(.primary.opacity(0.035))
   }
 
+  private struct FileSection {
+    let area: ChangeArea?
+    let rows: [DiffFileTreeRow<Entry>]
+  }
+
+  private func sections(for files: [Entry]) -> [FileSection] {
+    switch source {
+    case .revision:
+      return [FileSection(area: nil, rows: fileRows(files, area: nil))]
+    case .worktree:
+      let groups = Dictionary(grouping: files, by: \.area)
+      return ChangeArea.diffOrder.compactMap { area in
+        guard let group = groups[area] else { return nil }
+        return FileSection(area: area, rows: fileRows(group, area: area))
+      }
+    }
+  }
+
   private func fileList(_ files: [Entry], total: Int) -> some View {
-    VStack(alignment: .leading, spacing: 0) {
+    let sections = sections(for: files)
+    // Take candidate IDs from the rendered rows so arrows follow the visible tree and section order.
+    let candidates: [Entry.ID] = search.isEmpty ? [] : sections.flatMap { section in
+      section.rows.compactMap { row in
+        if case .file(let file) = row.item { return file.id }
+        return nil
+      }
+    }
+    return VStack(alignment: .leading, spacing: 0) {
       Text(search.isEmpty ? L("Changed files (%d)", total) : L("%1$d of %2$d changed files", files.count, total))
         .font(.caption.weight(.semibold))
         .foregroundStyle(.secondary)
         .padding(.horizontal, 12)
         .frame(height: 30)
         .accessibilityAddTraits(.isHeader)
-      ViewerSearchField(title: L("Search changed files"), shortcut: "⌘F", query: $query, focus: $searchFocused) {
-        guard !search.isEmpty, let file = files.first, files.count == 1 else { return }
-        selection = file.id
+      ViewerSearchField(title: L("Search changed files"), shortcut: "⌘F", query: $query, focus: $searchFocused) { down in
+        resultCursor.move(down: down, through: candidates)
+      } onSubmit: {
+        guard let id = resultCursor.result(in: candidates) else { return }
+        selection = id
         searchFocused = false
       }
       .padding(.horizontal, 8)
@@ -209,37 +238,49 @@ struct FileDiffBrowser: View {
           .multilineTextAlignment(.center)
           .frame(maxWidth: .infinity, maxHeight: .infinity)
       } else {
-        List(selection: $selection) {
-          switch source {
-          case .revision:
-            fileTree(files)
-          case .worktree:
-            let groups = Dictionary(grouping: files, by: \.area)
-            ForEach(ChangeArea.diffOrder, id: \.self) { area in
-              if let group = groups[area] {
-                Section(area.diffLabel) { fileTree(group, area: area) }
+        ScrollViewReader { scroll in
+          List(selection: $selection) {
+            ForEach(sections, id: \.area) { section in
+              if let area = section.area {
+                Section(area.diffLabel) { fileTree(section) }
+              } else {
+                fileTree(section)
               }
             }
           }
+          // The filtered tree expands folders, so give it its own list identity.
+          .id(search.isEmpty)
+          .listStyle(.sidebar)
+          .accessibilityLabel(L("Changed files"))
+          .scrollContentBackground(.hidden)
+          .task(id: resultCursor.candidate) {
+            guard let id = resultCursor.candidate else { return }
+            await Task.yield()
+            if !Task.isCancelled { scroll.scrollTo(id) }
+          }
         }
-        .listStyle(.sidebar)
-        .accessibilityLabel(L("Changed files"))
-        .scrollContentBackground(.hidden)
       }
     }
+    .onChange(of: query) { resultCursor.reset() }
+    .onChange(of: searchFocused) { resultCursor.reset() }
     .background(.primary.opacity(0.025))
   }
 
-  private func fileTree(_ files: [Entry], area: ChangeArea? = nil) -> some View {
-    let rows = DiffFileTreeRow.rows(for: files, path: \.pathBytes) { path in
+  private func fileRows(_ files: [Entry], area: ChangeArea?) -> [DiffFileTreeRow<Entry>] {
+    DiffFileTreeRow.rows(for: files, path: \.pathBytes) { path in
       search.isEmpty && collapsedFolders.contains(FolderID(area: area, path: path))
     }
-    return ForEach(rows) { row in
+  }
+
+  private func fileTree(_ section: FileSection) -> some View {
+    ForEach(section.rows) { row in
       switch row.item {
       case .file(let file):
         fileRow(file, depth: row.depth)
+          .searchCandidate(resultCursor.candidate == file.id)
+          .id(file.id)
       case .folder(let path, let name, let count):
-        folderRow(FolderID(area: area, path: path), name: displayGitPath(name), count: count, depth: row.depth)
+        folderRow(FolderID(area: section.area, path: path), name: displayGitPath(name), count: count, depth: row.depth)
       }
     }
   }

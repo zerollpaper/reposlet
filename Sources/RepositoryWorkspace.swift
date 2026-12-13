@@ -11,6 +11,7 @@ struct RepositoryWorkspace: View {
   @State private var selectedPath: String?
   @State private var maintenancePage: FinderPage?
   @State private var query = ""
+  @State private var resultCursor = SearchResultCursor<String>()
   @FocusState private var searchFocused: Bool
   @State private var focusAfterShowingSidebar = false
   @State private var unreadable = 0
@@ -168,11 +169,15 @@ struct RepositoryWorkspace: View {
   }
 
   private var searchField: some View {
-    ViewerSearchField(title: L("Search repositories"), shortcut: "⌘K", query: $query, focus: $searchFocused) {
-      guard !search.isEmpty, let path = matches.first, matches.count == 1 else { return }
+    ViewerSearchField(title: L("Search repositories"), shortcut: "⌘K", query: $query, focus: $searchFocused) { down in
+      resultCursor.move(down: down, through: matches)
+    } onSubmit: {
+      guard let path = resultCursor.result(in: matches) else { return }
       selection.wrappedValue = path
       searchFocused = false
     }
+    .onChange(of: query) { resultCursor.reset() }
+    .onChange(of: searchFocused) { resultCursor.reset() }
     .task(id: focusAfterShowingSidebar) {
       guard focusAfterShowingSidebar else { return }
       // AppKit restores the split column's responder after attaching its view.
@@ -187,9 +192,9 @@ struct RepositoryWorkspace: View {
   private var search: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
   private var matches: [String] {
-    paths.filter { path in
-      path.localizedStandardContains(search) || shortPath(path).localizedStandardContains(search)
-    }
+    let term = search
+    guard !term.isEmpty else { return [] }
+    return paths.filter { $0.localizedStandardContains(term) || shortPath($0).localizedStandardContains(term) }
   }
 
   @ViewBuilder private var repositoryList: some View {
@@ -202,38 +207,47 @@ struct RepositoryWorkspace: View {
       ContentUnavailableView(isSearching ? L("No matching repositories") : L("No repositories found"),
                              systemImage: isSearching ? "magnifyingglass" : "folder")
     } else {
-      List(selection: selection) {
-        if isSearching {
-          ForEach(results, id: \.self) { path in
-            repositoryRow(path, depth: 0, showPath: true)
-          }
-        } else {
-          ForEach(visibleEntries(folders)) { entry in
-            let folder = entry.folder
-            if folder.isRepository {
-              repositoryRow(folder.id, depth: entry.depth, showPath: false, folder: folder)
-            } else {
-              Button { toggleFolder(folder.id) } label: {
-                HStack(spacing: 6) {
-                  disclosure(for: folder.id)
-                  Image(systemName: expanded.contains(folder.id) ? "folder.fill" : "folder")
-                    .foregroundStyle(.secondary)
-                  Text(folder.name).lineLimit(1)
-                  Spacer(minLength: 0)
+      ScrollViewReader { scroll in
+        List(selection: selection) {
+          if isSearching {
+            ForEach(results, id: \.self) { path in
+              repositoryRow(path, depth: 0, showPath: true)
+                .searchCandidate(resultCursor.candidate == path)
+                .id(path)
+            }
+          } else {
+            ForEach(visibleEntries(folders)) { entry in
+              let folder = entry.folder
+              if folder.isRepository {
+                repositoryRow(folder.id, depth: entry.depth, showPath: false, folder: folder)
+              } else {
+                Button { toggleFolder(folder.id) } label: {
+                  HStack(spacing: 6) {
+                    disclosure(for: folder.id)
+                    Image(systemName: expanded.contains(folder.id) ? "folder.fill" : "folder")
+                      .foregroundStyle(.secondary)
+                    Text(folder.name).lineLimit(1)
+                    Spacer(minLength: 0)
+                  }
+                  .padding(.leading, CGFloat(entry.depth) * 11)
+                  .contentShape(Rectangle())
                 }
-                .padding(.leading, CGFloat(entry.depth) * 11)
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .accessibilityLabel(folder.name)
+                .accessibilityValue(expanded.contains(folder.id) ? L("Expanded") : L("Collapsed"))
               }
-              .buttonStyle(.plain)
-              .accessibilityLabel(folder.name)
-              .accessibilityValue(expanded.contains(folder.id) ? L("Expanded") : L("Collapsed"))
             }
           }
         }
+        .listStyle(.sidebar)
+        .scrollContentBackground(.hidden)
+        .environment(\.defaultMinListRowHeight, 30)
+        .task(id: resultCursor.candidate) {
+          guard let path = resultCursor.candidate else { return }
+          await Task.yield()
+          if !Task.isCancelled { scroll.scrollTo(path) }
+        }
       }
-      .listStyle(.sidebar)
-      .scrollContentBackground(.hidden)
-      .environment(\.defaultMinListRowHeight, 30)
     }
   }
 

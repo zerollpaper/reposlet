@@ -1,3 +1,4 @@
+import Carbon.HIToolbox
 import SwiftUI
 
 extension View {
@@ -58,11 +59,41 @@ struct ViewerPicker<Value: Hashable>: View {
   }
 }
 
+struct SearchResultCursor<ID: Hashable> {
+  private(set) var candidate: ID?
+
+  mutating func move(down: Bool, through results: [ID]) -> Bool {
+    guard !results.isEmpty else { return false }
+    if let candidate, let index = results.firstIndex(of: candidate) {
+      let next = index + (down ? 1 : -1)
+      self.candidate = results[min(max(0, next), results.count - 1)]
+    } else {
+      candidate = down ? results.first : results.last
+    }
+    return true
+  }
+
+  func result(in results: [ID]) -> ID? {
+    if let candidate, results.contains(candidate) { return candidate }
+    return results.count == 1 ? results.first : nil
+  }
+
+  mutating func reset() { candidate = nil }
+}
+
+extension View {
+  func searchCandidate(_ highlighted: Bool) -> some View {
+    listRowBackground(Capsule().fill(highlighted ? Color.accentColor.opacity(0.22) : .clear))
+      .accessibilityAddTraits(highlighted ? .isSelected : [])
+  }
+}
+
 struct ViewerSearchField: View {
   let title: String
   let shortcut: String
   @Binding var query: String
   var focus: FocusState<Bool>.Binding
+  var moveResult: (Bool) -> Bool
   var onSubmit: () -> Void
 
   var body: some View {
@@ -72,6 +103,11 @@ struct ViewerSearchField: View {
         .textFieldStyle(.plain)
         .focused(focus)
         .onSubmit(onSubmit)
+        .background {
+          SearchArrowEvents { down in
+            focus.wrappedValue && moveResult(down)
+          }
+        }
       if !query.isEmpty {
         Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
           .buttonStyle(.borderless)
@@ -90,5 +126,41 @@ struct ViewerSearchField: View {
     .background(Color.primary.opacity(0.055), in: Capsule())
     .overlay { Capsule().strokeBorder(.quaternary).allowsHitTesting(false) }
     .help("\(title) (\(shortcut))")
+  }
+}
+
+// AppKit's field editor consumes up and down before SwiftUI can handle them.
+private struct SearchArrowEvents: NSViewRepresentable {
+  let moveResult: (Bool) -> Bool
+
+  func makeNSView(context: Context) -> EventView { EventView() }
+
+  func updateNSView(_ view: EventView, context: Context) {
+    view.moveResult = moveResult
+  }
+
+  final class EventView: NSView {
+    var moveResult: ((Bool) -> Bool)?
+    private var monitor: Any?
+
+    override func viewDidMoveToWindow() {
+      super.viewDidMoveToWindow()
+      if let monitor {
+        NSEvent.removeMonitor(monitor)
+        self.monitor = nil
+      }
+      guard window != nil else { return }
+      monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+        guard let self, let window = self.window, event.window === window,
+              let editor = window.firstResponder as? NSTextView, editor.isFieldEditor, !editor.hasMarkedText(),
+              event.modifierFlags.intersection([.shift, .control, .option, .command]).isEmpty,
+              event.keyCode == kVK_UpArrow || event.keyCode == kVK_DownArrow else { return event }
+        return self.moveResult?(event.keyCode == kVK_DownArrow) == true ? nil : event
+      }
+    }
+
+    deinit {
+      if let monitor { NSEvent.removeMonitor(monitor) }
+    }
   }
 }
