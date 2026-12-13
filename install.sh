@@ -82,7 +82,9 @@ BUILD="$(/usr/bin/mktemp -d)"
 trap '/bin/rm -rf -- "$BUILD"' EXIT
 BUNDLE="$BUILD/$NAME.app"
 mkdir -p "$BUNDLE/Contents/MacOS" "$BUNDLE/Contents/Resources"
-swiftc -O -o "$BUNDLE/Contents/MacOS/$EXE" "$HERE/Sources/main.swift"
+swiftc -O -target "$(uname -m)-apple-macosx14.0" -module-cache-path "$BUILD/cache" \
+  -o "$BUNDLE/Contents/MacOS/$EXE" "$HERE/Sources/"*.swift "$HERE/Sources/RepoDeck/"*.swift
+cp "$HERE/Resources/LICENSE-RepoDeck" "$BUNDLE/Contents/Resources/"
 # アイコンは Resources/ にある変換済みのもの（Assets.car と GitTagSync.icns）を使う。
 # GitTagSync.icon を直したら、tools/build-icon.sh（Xcode が要る）で作り直す。
 cp "$HERE/Resources/Assets.car" "$HERE/Resources/GitTagSync.icns" "$BUNDLE/Contents/Resources/"

@@ -2,7 +2,7 @@
 
 [日本語](README.ja.md)
 
-A small macOS app that keeps a Finder tag named **Git** on every folder that is a Git repository, and removes it from folders that no longer are. It syncs on a schedule from launchd and shows the result in a window. It has no dependencies beyond macOS.
+A small macOS app that keeps a Finder tag named **Git** on every folder that is a Git repository, and removes it from folders that no longer are. It syncs on a schedule from launchd and shows the result in a window. The Repositories tab also lets you browse local Git history and diffs.
 
 Select the "Git" tag in the Finder sidebar to see every repository on your Mac.
 
@@ -13,7 +13,7 @@ Select the "Git" tag in the Finder sidebar to see every repository on your Mac.
 - Searches your home folder for folders that contain `.git` (a directory or a file) and adds the "Git" tag to them.
 - Removes the tag from tagged folders that no longer contain `.git`.
 - Never searches, tags or untags inside the excluded folders or inside folders whose names start with `.` (tools keep many internal repositories there, such as editor or AI tool history and `~/.nvm`).
-- Everything runs inside the app: it walks the folders with the same OS mechanism as `find` (`fts`), reads and writes Finder tags through the macOS API, and asks Spotlight for tagged folders through its API (`MDQuery`). A sync takes about half a second without `~/Library`. The only outside command it uses is `launchctl`, to register the schedule with launchd (macOS has no other public way to do that).
+- Everything runs inside the app: it walks the folders with the same OS mechanism as `find` (`fts`), reads and writes Finder tags through the macOS API, and asks Spotlight for tagged folders through its API (`MDQuery`). A sync takes about half a second without `~/Library`. The schedule is registered with `launchctl`. The repository browser reads data with the Git provided by the Command Line Tools (`/usr/bin/git`).
 
 ## Requirements
 
@@ -65,11 +65,16 @@ The legacy `-certpbe`/`-keypbe`/`-macalg` options are needed because the keychai
 
 ## Usage
 
-The app has three tabs:
+The app has four tabs:
 
 - **Last Run**: status, time, counts (unchanged, tagged, untagged), the folders that changed, warnings and the log of that run. If some folders could not be read, it points you to Full Disk Access.
 - **Tagged Folders**: every folder that currently has the "Git" tag (found with Spotlight). Show it in Finder or exclude it.
 - **Excluded Folders**: the search scope and the excluded folders. Add folders with "Add Folder…" and remove them with "−". **Excluding a folder removes the "Git" tag from it and from everything inside it.** After you stop excluding it, the repositories inside are tagged at the next sync.
+- **Repositories** shows the home folder as a tree using the same discovery and exclusions as tag sync. The sidebar flags working-tree changes, local-only commits, and repositories without a remote or fetched refs. Select a repository, then choose a local or remote branch or browse all branches.
+
+The local-only count includes each commit reachable from any local branch that is absent from the locally fetched remote refs. It includes branches without an upstream and branches checked out elsewhere. A pushed branch can have zero local-only commits while still awaiting a merge into `main`. Use the refresh button to reread the local state. The browser uses the remote refs already on disk and does not fetch or change repositories.
+
+Select a commit to see its patch against its first parent, pick a changed file under **Working tree**, or select a branch and a comparison base under **Branch comparison**. Branch comparison shows the changes from the branches’ common ancestor to the selected branch.
 
 At the bottom: the next scheduled run, "Change…" (change the schedule), "Open Full Log" (open the log in Console) and "Sync Now" (syncs right in the app and writes to the same log).
 
@@ -117,6 +122,10 @@ This removes the launchd job, the app and the saved result. It keeps the exclude
 | `GitTagSync.icon` | The icon (Icon Composer format), with dark, clear and tinted variants |
 | `Resources/` | The compiled icon (run `tools/build-icon.sh`, which needs Xcode, after editing `GitTagSync.icon`) and the translations (`*.lproj/Localizable.strings`; English is the source, so `en.lproj` is empty). Run `tools/check-strings.py` to find missing translations |
 
+## Checks
+
+Run `zsh tools/check-repositories.sh` to check discovery, working-tree states, commit counts, graph layout and diffs using temporary Git repositories.
+
 ## License
 
-MIT
+MIT. The repository browser includes components from RepoDeck v1.11.0, copyright © 2026 Sergio Farfan. The app bundles [the RepoDeck MIT license](Resources/LICENSE-RepoDeck).

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """アプリの文の訳の漏れを調べる。
 
-Sources/main.swift の L("…") の最初の引数（英語の正本）がすべて各言語の Localizable.strings にあるか、
+Sources 以下の L("…") の最初の引数（英語の正本）がすべて各言語の Localizable.strings にあるか、
 埋め込み（%@・%d など）の種類と数が正本と訳で同じか、使われていない訳が残っていないかを確かめる。
 問題があれば終了コード 1 で終わる。
 """
@@ -9,11 +9,11 @@ import json, re, subprocess, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SOURCE = ROOT / "Sources" / "main.swift"
+SOURCES = ROOT / "Sources"
 LANGUAGES = ["ja"]
 
 def swift_keys():
-    text = SOURCE.read_text(encoding="utf-8")
+    text = "\n".join(path.read_text(encoding="utf-8") for path in SOURCES.rglob("*.swift"))
     keys = set()
     for m in re.finditer(r'\bL\(\s*"((?:[^"\\]|\\.)*)"', text):
         keys.add(bytes(m.group(1), "utf-8").decode("unicode_escape").encode("latin-1").decode("utf-8"))

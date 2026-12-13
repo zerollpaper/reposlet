@@ -6,7 +6,7 @@
 //   launchd から zsh などを直接起動するとフルディスクアクセスが効かないが、このアプリが自分で探索すれば、
 //   アプリに与えた許可で読める。
 // - `--untag フォルダ [--dry-run]`：そのフォルダと中の「Git」タグを外す（uninstall.sh が使う）。
-// - 引数なしで開いたとき（Finder などから）：前回の結果、タグ付きのフォルダ、除外するフォルダを画面に出す。
+// - 引数なしで開いたとき（Finder などから）：前回の結果、タグ付きのフォルダ、除外するフォルダ、リポジトリを画面に出す。
 //
 // 除外先は ~/Library/Application Support/Git Tag Sync/excludes.txt。実行時刻とログの場所は launchd の plist から読む。
 import AppKit
@@ -233,17 +233,6 @@ func excludePath(fromLine raw: String) -> String? {
   return URL(fileURLWithPath: path).standardizedFileURL.path
 }
 
-func isInside(_ path: String, _ base: String) -> Bool {
-  path == base || path.hasPrefix(base + "/")
-}
-
-/// 探しも、タグを付けも外しもしない場所か（ホームフォルダの外・ホームフォルダそのもの・除外先・. で始まるフォルダの中）
-func isExcluded(_ path: String, _ excludes: [String]) -> Bool {
-  guard path.hasPrefix(home.path + "/") else { return true }
-  if excludes.contains(where: { isInside(path, $0) }) { return true }
-  return path.dropFirst(home.path.count + 1).split(separator: "/").contains { $0.hasPrefix(".") }
-}
-
 /// 「Git」タグが付いているか。URL は値を覚えてしまうので、毎回作り直す
 func hasTag(_ path: String) -> Bool {
   let values = try? URL(fileURLWithPath: path).resourceValues(forKeys: [.tagNamesKey])
@@ -298,44 +287,6 @@ func appendToLog(_ text: String, at path: String) {
 /// ログの場所（launchd の plist にあればそれ）
 func logPath(_ settings: JobSettings) -> String {
   settings.logPath ?? home.appendingPathComponent("Library/Logs/git-tag-sync.log").path
-}
-
-/// ホームフォルダから、.git（フォルダでもファイルでもよい）のあるフォルダを探す。
-/// .git の中と、除外先・. で始まるフォルダの中には入らない。シンボリックリンクはたどらない。
-/// 速さのため、find と同じ OS の仕組み（fts）でたどり、ファイルの情報はほぼ取らない（Foundation の列挙だと数倍遅い）。
-func findRepositories(excludes: [String]) -> (repos: [String], unreadable: [(path: String, permission: Bool)]) {
-  var repos = Set<String>()
-  var unreadable: [(path: String, permission: Bool)] = []
-  let root = strdup(home.path)
-  defer { free(root) }
-  var roots: [UnsafeMutablePointer<CChar>?] = [root, nil]
-  guard let fts = fts_open(&roots, FTS_PHYSICAL | FTS_NOCHDIR | FTS_NOSTAT, nil) else {
-    return ([], [(home.path, false)])
-  }
-  defer { fts_close(fts) }
-  while let entry = fts_read(fts) {
-    let path = String(cString: entry.pointee.fts_path)
-    let isGit = path.hasSuffix("/.git")
-    switch Int32(entry.pointee.fts_info) {
-    case FTS_D:
-      if isGit {
-        repos.insert(String(path.dropLast(5)))
-        fts_set(fts, entry, FTS_SKIP)
-      } else if path != home.path && isExcluded(path, excludes) {
-        fts_set(fts, entry, FTS_SKIP)
-      }
-    case FTS_DNR, FTS_ERR:
-      let code = entry.pointee.fts_errno
-      unreadable.append((path, code == EPERM || code == EACCES))
-    default:
-      // ファイルの .git（サブモジュールや worktree）。シンボリックリンクの .git は数えない
-      if isGit {
-        var st = stat()
-        if lstat(path, &st) == 0 && (st.st_mode & S_IFMT) == S_IFREG { repos.insert(String(path.dropLast(5))) }
-      }
-    }
-  }
-  return (repos.sorted(), unreadable)
 }
 
 /// 同期する。タグを付け・外し、ログに書く行を out に渡し、結果を返す
@@ -952,6 +903,7 @@ struct ScheduleSheet: View {
 struct ContentView: View {
   @ObservedObject var model: Model
   @State private var showSchedule = false
+  @State private var selectedTab = "result"
 
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
@@ -979,10 +931,13 @@ struct ContentView: View {
       }
       .id(model.language)
 
-      TabView {
-        ResultTab(model: model).padding(10).tabItem { Text(L("Last Run")) }
-        TaggedTab(model: model).padding(10).tabItem { Text(L("Tagged Folders")) }
-        ExcludesTab(model: model).padding(10).tabItem { Text(L("Excluded Folders")) }
+      TabView(selection: $selectedTab) {
+        ResultTab(model: model).padding(10).tabItem { Text(L("Last Run")) }.tag("result")
+        TaggedTab(model: model).padding(10).tabItem { Text(L("Tagged Folders")) }.tag("tagged")
+        ExcludesTab(model: model).padding(10).tabItem { Text(L("Excluded Folders")) }.tag("excludes")
+        RepositoryBrowser(excludes: model.excludes, isActive: selectedTab == "repositories")
+          .id(model.language)
+          .padding(10).tabItem { Text(L("Repositories")) }.tag("repositories")
       }
 
       if let message = model.message {
@@ -1026,12 +981,12 @@ struct ContentView: View {
             Text(L("Sync Now"))
           }
         }
-        .keyboardShortcut(.defaultAction)
+        .keyboardShortcut(selectedTab == "repositories" ? nil : .defaultAction)
         .disabled(model.syncing || model.busy)
       }
     }
     .padding(20)
-    .frame(width: 600, height: 600)
+    .frame(minWidth: 800, minHeight: 600)
     .sheet(isPresented: $showSchedule) { ScheduleSheet(model: model, draft: model.settings) }
   }
 }
@@ -1049,7 +1004,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     let window = NSWindow(contentViewController: NSHostingController(rootView: ContentView(model: model)))
     window.title = "Git Tag Sync"
-    window.styleMask = [.titled, .closable, .miniaturizable]
+    window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+    window.setContentSize(NSSize(width: 1060, height: 740))
     window.center()
     window.makeKeyAndOrderFront(nil)
     self.window = window
