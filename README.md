@@ -2,11 +2,9 @@
 
 [日本語](README.ja.md)
 
-A small macOS app that keeps a Finder tag named **Git** on every folder that is a Git repository, and removes it from folders that no longer are. It syncs on a schedule from launchd and shows the result in a window. The Repositories tab also lets you browse local Git history and diffs.
+A small macOS app that keeps a Finder tag named **Git** on every folder that is a Git repository, and removes it from folders that no longer are. It syncs on a schedule from launchd and shows the result in a window. The repository workspace also lets you browse local Git history and diffs.
 
 Select the "Git" tag in the Finder sidebar to see every repository on your Mac.
-
-![Git Tag Sync](docs/screenshot-en.jpg)
 
 ## How it works
 
@@ -65,18 +63,19 @@ The legacy `-certpbe`/`-keypbe`/`-macalg` options are needed because the keychai
 
 ## Usage
 
-The app has four tabs:
+The sidebar opens to your repositories. Expand a folder or search by name or path. Selecting a repository opens the commit graph and diff panes on the right. The branch menu above the graph filters the history. The sidebar uses the same discovery and exclusions as tag sync and flags working-tree changes, local-only commits, and repositories without a remote or fetched refs.
+
+The **Finder Tags** section of the sidebar opens the tag management pages:
 
 - **Last Run**: status, time, counts (unchanged, tagged, untagged), the folders that changed, warnings and the log of that run. If some folders could not be read, it points you to Full Disk Access.
 - **Tagged Folders**: every folder that currently has the "Git" tag (found with Spotlight). Show it in Finder or exclude it.
 - **Excluded Folders**: the search scope and the excluded folders. Add folders with "Add Folder…" and remove them with "−". **Excluding a folder removes the "Git" tag from it and from everything inside it.** After you stop excluding it, the repositories inside are tagged at the next sync.
-- **Repositories** shows the home folder as a tree using the same discovery and exclusions as tag sync. The sidebar flags working-tree changes, local-only commits, and repositories without a remote or fetched refs. Select a repository, then choose a local or remote branch or browse all branches.
 
 The local-only count includes each commit reachable from any local branch that is absent from the locally fetched remote refs. It includes branches without an upstream and branches checked out elsewhere. A pushed branch can have zero local-only commits while still awaiting a merge into `main`. Use the refresh button to reread the local state. The browser uses the remote refs already on disk and does not fetch or change repositories.
 
-Select a commit to see its patch against its first parent, pick a changed file under **Working tree**, or select a branch and a comparison base under **Branch comparison**. Branch comparison shows the changes from the branches’ common ancestor to the selected branch.
+Select a commit to see its patch against its first parent. **Working tree** lists changed files by status alongside the selected patch. **Branch comparison** has its own base and target branch menus. Branch comparison shows the changes from the branches’ common ancestor to the selected branch.
 
-At the bottom: the next scheduled run, "Change…" (change the schedule), "Open Full Log" (open the log in Console) and "Sync Now" (syncs right in the app and writes to the same log).
+The **Last Run** header shows the next scheduled run, "Change…" (change the schedule), "Open Full Log" (open the log in Console) and "Sync Now" (syncs right in the app and writes to the same log).
 
 ### Schedule
 
@@ -100,7 +99,7 @@ Each sync is appended to `~/Library/Logs/git-tag-sync.log`: a start line, the fo
 
 ### Language
 
-The app and its log are in English or Japanese. By default they follow your macOS language. To choose one for this app only, use the globe button at the top right of the window or the Language menu ("System Setting", "English" or "日本語"); the window switches at once, and the scheduled sync writes its log in the same language. `install.sh` and `uninstall.sh` follow `LANG` (or your macOS language if `LANG` is not set).
+The app and its log are in English or Japanese. By default they follow your macOS language. To choose one for this app only, use the globe button in the sidebar or the Language menu ("System Setting", "English" or "日本語"); the window switches at once, and the scheduled sync writes its log in the same language. `install.sh` and `uninstall.sh` follow `LANG` (or your macOS language if `LANG` is not set).
 
 ## Uninstall
 

@@ -900,97 +900,6 @@ struct ScheduleSheet: View {
   }
 }
 
-struct ContentView: View {
-  @ObservedObject var model: Model
-  @State private var showSchedule = false
-  @State private var selectedTab = "result"
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 14) {
-      HStack(spacing: 12) {
-        Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 52, height: 52)
-        VStack(alignment: .leading, spacing: 2) {
-          Text("Git Tag Sync").font(.title2.weight(.semibold))
-          Text(L("Keeps the Finder “Git” tag on your Git repositories"))
-            .font(.callout).foregroundStyle(.secondary)
-        }
-        Spacer()
-        Menu {
-          Picker(L("Language"), selection: $model.language) {
-            Text(L("System Setting")).tag("")
-            Text("English").tag("en")
-            Text("日本語").tag("ja")
-          }
-          .pickerStyle(.inline)
-        } label: {
-          Image(systemName: "globe")
-        }
-        .menuStyle(.borderlessButton)
-        .fixedSize()
-        .help(L("Language"))
-      }
-      .id(model.language)
-
-      TabView(selection: $selectedTab) {
-        ResultTab(model: model).padding(10).tabItem { Text(L("Last Run")) }.tag("result")
-        TaggedTab(model: model).padding(10).tabItem { Text(L("Tagged Folders")) }.tag("tagged")
-        ExcludesTab(model: model).padding(10).tabItem { Text(L("Excluded Folders")) }.tag("excludes")
-        RepositoryBrowser(excludes: model.excludes, isActive: selectedTab == "repositories")
-          .id(model.language)
-          .padding(10).tabItem { Text(L("Repositories")) }.tag("repositories")
-      }
-
-      if let message = model.message {
-        HStack(spacing: 8) {
-          if model.busy { ProgressView().controlSize(.small) } else { Image(systemName: "info.circle").foregroundStyle(.blue) }
-          Text(message).font(.callout).fixedSize(horizontal: false, vertical: true)
-          Spacer()
-          Button { model.message = nil } label: { Image(systemName: "xmark") }.buttonStyle(.borderless)
-        }
-      }
-
-      HStack {
-        if !model.settings.exists {
-          Label(L("No scheduled sync (run install.sh)"), systemImage: "clock.badge.exclamationmark")
-            .foregroundStyle(.orange)
-        } else {
-          Group {
-            if let next = model.settings.nextRun() {
-              Label(L("Next: %@", displayDate(next)), systemImage: "clock")
-            } else {
-              Label(L("No automatic sync"), systemImage: "pause.circle")
-            }
-          }
-          .foregroundStyle(.secondary)
-          .help(model.settings.runAtLoad ? L("%@, and at login", model.settings.summary) : model.settings.summary)
-          Button(L("Change…")) { showSchedule = true }
-            .controlSize(.small)
-            .disabled(model.busy || model.syncing)
-        }
-        Spacer()
-        if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
-          Text("v\(version)").font(.caption).foregroundStyle(.tertiary)
-        }
-        Button(L("Open Full Log")) { model.openFullLog() }
-        Button {
-          model.syncNow()
-        } label: {
-          if model.syncing {
-            HStack(spacing: 6) { ProgressView().controlSize(.small); Text(L("Syncing…")) }
-          } else {
-            Text(L("Sync Now"))
-          }
-        }
-        .keyboardShortcut(selectedTab == "repositories" ? nil : .defaultAction)
-        .disabled(model.syncing || model.busy)
-      }
-    }
-    .padding(20)
-    .frame(minWidth: 800, minHeight: 600)
-    .sheet(isPresented: $showSchedule) { ScheduleSheet(model: model, draft: model.settings) }
-  }
-}
-
 final class AppDelegate: NSObject, NSApplicationDelegate {
   let model = Model()
   var window: NSWindow?
@@ -1002,10 +911,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       self?.model.objectWillChange.send()
     }
 
-    let window = NSWindow(contentViewController: NSHostingController(rootView: ContentView(model: model)))
+    let window = NSWindow(contentViewController: NSHostingController(rootView: RepositoryWorkspace(model: model)))
     window.title = "Git Tag Sync"
     window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-    window.setContentSize(NSSize(width: 1060, height: 740))
+    window.contentMinSize = NSSize(width: 880, height: 620)
+    let screen = window.screen?.visibleFrame.size ?? NSSize(width: 1240, height: 860)
+    window.setContentSize(NSSize(width: min(1180, screen.width - 40), height: min(800, screen.height - 40)))
     window.center()
     window.makeKeyAndOrderFront(nil)
     self.window = window
@@ -1018,14 +929,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let appItem = NSMenuItem()
     mainMenu.addItem(appItem)
     let appMenu = NSMenu()
+    appMenu.addItem(withTitle: L("About Git Tag Sync"),
+                    action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+    appMenu.addItem(.separator())
     appMenu.addItem(withTitle: L("Quit Git Tag Sync"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     appItem.submenu = appMenu
+    let editItem = NSMenuItem()
+    mainMenu.addItem(editItem)
+    let editMenu = NSMenu(title: L("Edit"))
+    editMenu.addItem(withTitle: L("Cut"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+    editMenu.addItem(withTitle: L("Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+    editMenu.addItem(withTitle: L("Paste"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+    editMenu.addItem(withTitle: L("Select All"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+    editItem.submenu = editMenu
     let windowItem = NSMenuItem()
     mainMenu.addItem(windowItem)
     let windowMenu = NSMenu(title: L("Window"))
     windowMenu.addItem(withTitle: L("Close"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
     windowItem.submenu = windowMenu
-    // 言語（ウインドウ右上の地球儀と同じ）
+    // 言語（サイドバーの地球儀と同じ）
     let languageItem = NSMenuItem()
     mainMenu.addItem(languageItem)
     let languageMenu = NSMenu(title: L("Language"))

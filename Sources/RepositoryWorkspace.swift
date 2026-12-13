@@ -1,0 +1,421 @@
+import SwiftUI
+
+struct RepositoryWorkspace: View {
+  @ObservedObject var model: Model
+
+  @State private var folders: [RepositoryFolder] = []
+  @State private var paths: [String] = []
+  @State private var expanded: Set<String> = []
+  @State private var summaries: [String: SummaryResult] = [:]
+  @State private var selectedPath: String?
+  @State private var maintenancePage: FinderPage?
+  @State private var query = ""
+  @FocusState private var searchFocused: Bool
+  @State private var unreadable = 0
+  @State private var scanning = true
+  @State private var readingStatuses = false
+  @State private var refresh = 0
+
+  private struct ScanRequest: Equatable {
+    let excludes: [String]
+    let refresh: Int
+  }
+
+  private var selection: Binding<String?> {
+    Binding(
+      get: { maintenancePage == nil ? selectedPath : nil },
+      set: { path in
+        guard let path, paths.contains(path) else { return }
+        selectedPath = path
+        maintenancePage = nil
+      }
+    )
+  }
+
+  var body: some View {
+    HSplitView {
+      sidebar.frame(minWidth: 235, idealWidth: 278, maxWidth: 300)
+      VStack(spacing: 0) {
+        ZStack {
+          Group {
+            if let selectedPath {
+              RepositoryDetail(git: RepositoryGit(path: selectedPath), summary: summaries[selectedPath], refresh: refresh)
+                .id(selectedPath)
+            } else {
+              ContentUnavailableView(L("Select a repository"), systemImage: "point.3.connected.trianglepath.dotted",
+                                     description: Text(L("Browse folders or search by repository name or path.")))
+            }
+          }
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+          .opacity(maintenancePage == nil ? 1 : 0)
+          .accessibilityHidden(maintenancePage != nil)
+          .allowsHitTesting(maintenancePage == nil)
+
+          if let maintenancePage {
+            FinderWorkspace(model: model, page: maintenancePage, searchFocused: searchFocused)
+          }
+        }
+        .id(model.language)
+        if let message = model.message {
+          Divider()
+          HStack(spacing: 9) {
+            if model.busy { ProgressView().controlSize(.small) }
+            else { Image(systemName: "info.circle").foregroundStyle(.tint) }
+            Text(message).font(.callout).fixedSize(horizontal: false, vertical: true)
+            Spacer()
+            Button { model.message = nil } label: { Image(systemName: "xmark") }
+              .buttonStyle(.borderless)
+              .accessibilityLabel(L("Dismiss message"))
+          }
+          .padding(.horizontal, 18)
+          .padding(.vertical, 10)
+          .background(.bar)
+        }
+      }
+      .frame(minWidth: 550, maxWidth: .infinity, maxHeight: .infinity)
+      .background(Color(nsColor: .textBackgroundColor))
+    }
+    .task(id: ScanRequest(excludes: model.excludes, refresh: refresh)) {
+      await scan(excludes: model.excludes)
+    }
+  }
+
+  private var sidebar: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      HStack(spacing: 8) {
+        Text(L("Repositories"))
+          .font(.system(size: 15, weight: .semibold))
+          .accessibilityAddTraits(.isHeader)
+        if !paths.isEmpty { Text(paths.count.formatted()).font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
+        Spacer()
+        if scanning || readingStatuses { ProgressView().controlSize(.small) }
+        Button { refresh += 1 } label: { Image(systemName: "arrow.clockwise") }
+          .buttonStyle(.borderless)
+          .help(L("Refresh repositories"))
+          .accessibilityLabel(L("Refresh repositories"))
+      }
+      .padding(.horizontal, 15)
+      .padding(.top, 14)
+      .padding(.bottom, 10)
+
+      searchField
+        .padding(.horizontal, 12)
+        .padding(.bottom, 8)
+
+      repositoryList
+        .frame(maxHeight: .infinity)
+
+      if unreadable > 0 {
+        Label(L("%d folders could not be read.", unreadable), systemImage: "exclamationmark.triangle")
+          .foregroundStyle(.orange)
+          .font(.caption)
+          .padding(.horizontal, 14)
+          .padding(.top, 4)
+      }
+
+      Text(L("Compared with locally fetched remote refs."))
+        .foregroundStyle(.secondary)
+        .font(.caption2)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+
+      Divider().padding(.horizontal, 12)
+      finderNavigation
+    }
+    .background(Color(nsColor: .windowBackgroundColor))
+    .id(model.language)
+  }
+
+  private var searchField: some View {
+    HStack(spacing: 7) {
+      Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+      TextField(L("Search repositories"), text: $query)
+        .textFieldStyle(.plain)
+        .focused($searchFocused)
+        .accessibilityLabel(L("Search repositories"))
+      if !query.isEmpty {
+        Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+          .buttonStyle(.borderless)
+          .accessibilityLabel(L("Clear search"))
+      }
+    }
+    .font(.callout)
+    .padding(.horizontal, 9)
+    .padding(.vertical, 7)
+    .background(Color(nsColor: .textBackgroundColor).opacity(0.7), in: RoundedRectangle(cornerRadius: 6))
+    .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(.quaternary) }
+  }
+
+  @ViewBuilder private var repositoryList: some View {
+    let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    let isSearching = !search.isEmpty
+    let matches = isSearching ? paths.filter { path in
+      path.localizedStandardContains(search) || shortPath(path).localizedStandardContains(search)
+    } : []
+    if scanning && paths.isEmpty {
+      ProgressView(L("Finding repositories…")).controlSize(.small)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    } else if paths.isEmpty || (isSearching && matches.isEmpty) {
+      ContentUnavailableView(isSearching ? L("No matching repositories") : L("No repositories found"),
+                             systemImage: isSearching ? "magnifyingglass" : "folder")
+    } else {
+      List(selection: selection) {
+        if isSearching {
+          ForEach(matches, id: \.self) { path in
+            repositoryRow(path, depth: 0, showPath: true)
+          }
+        } else {
+          ForEach(visibleEntries(folders)) { entry in
+            let folder = entry.folder
+            if folder.isRepository {
+              repositoryRow(folder.id, depth: entry.depth, showPath: false, folder: folder)
+            } else {
+              Button { toggleFolder(folder.id) } label: {
+                HStack(spacing: 6) {
+                  disclosure(for: folder.id)
+                  Image(systemName: expanded.contains(folder.id) ? "folder.fill" : "folder")
+                    .foregroundStyle(.secondary)
+                  Text(folder.name).lineLimit(1)
+                  Spacer(minLength: 0)
+                }
+                .padding(.leading, CGFloat(entry.depth) * 11)
+                .contentShape(Rectangle())
+              }
+              .buttonStyle(.plain)
+              .accessibilityLabel(folder.name)
+              .accessibilityValue(expanded.contains(folder.id) ? L("Expanded") : L("Collapsed"))
+            }
+          }
+        }
+      }
+      .listStyle(.sidebar)
+      .scrollContentBackground(.hidden)
+      .environment(\.defaultMinListRowHeight, 27)
+    }
+  }
+
+  private struct Entry: Identifiable {
+    let folder: RepositoryFolder
+    let depth: Int
+    var id: String { folder.id }
+  }
+
+  private func visibleEntries(_ folders: [RepositoryFolder], depth: Int = 0) -> [Entry] {
+    folders.flatMap { folder in
+      [Entry(folder: folder, depth: depth)] +
+        (expanded.contains(folder.id) ? visibleEntries(folder.folders, depth: depth + 1) : [])
+    }
+  }
+
+  private func toggleFolder(_ path: String) {
+    if expanded.contains(path) { expanded.remove(path) }
+    else { expanded.insert(path) }
+  }
+
+  private func disclosure(for path: String) -> some View {
+    Image(systemName: expanded.contains(path) ? "chevron.down" : "chevron.right")
+      .font(.system(size: 8, weight: .semibold))
+      .foregroundStyle(.secondary)
+      .frame(width: 10)
+      .accessibilityHidden(true)
+  }
+
+  private func repositoryRow(_ path: String, depth: Int, showPath: Bool, folder: RepositoryFolder? = nil) -> some View {
+    HStack(spacing: 6) {
+      if let folder, !folder.folders.isEmpty {
+        Button { toggleFolder(path) } label: { disclosure(for: path) }
+          .buttonStyle(.borderless)
+          .accessibilityLabel(expanded.contains(path) ? L("Collapse folder") : L("Expand folder"))
+      } else if !showPath {
+        Spacer().frame(width: 10)
+      }
+      Image(systemName: "point.3.connected.trianglepath.dotted")
+        .foregroundStyle(.tint)
+        .accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 2) {
+        Text(URL(fileURLWithPath: path).lastPathComponent).font(.callout.weight(.medium)).lineLimit(1)
+        if showPath {
+          Text(shortPath((path as NSString).deletingLastPathComponent))
+            .font(.caption2).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+        }
+      }
+      Spacer(minLength: 3)
+      RepositoryStatusBadges(summary: summaries[path], compact: true)
+    }
+    .padding(.leading, CGFloat(depth) * 11)
+    .padding(.vertical, showPath ? 3 : 0)
+    .contentShape(Rectangle())
+    .tag(path)
+    .help(shortPath(path))
+  }
+
+  private var finderNavigation: some View {
+    VStack(alignment: .leading, spacing: 2) {
+      HStack {
+        Text(L("Finder Tags")).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+          .accessibilityAddTraits(.isHeader)
+        Spacer()
+        Menu {
+          Picker(L("Language"), selection: $model.language) {
+            Text(L("System Setting")).tag("")
+            Text("English").tag("en")
+            Text("日本語").tag("ja")
+          }
+          .pickerStyle(.inline)
+        } label: {
+          Image(systemName: "globe")
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help(L("Language"))
+        .accessibilityLabel(L("Language"))
+      }
+      .padding(.horizontal, 6)
+      .padding(.bottom, 2)
+
+      ForEach(FinderPage.allCases) { page in
+        let selected = maintenancePage == page
+        Button { maintenancePage = page } label: {
+          HStack(spacing: 8) {
+            Image(systemName: page.symbol)
+              .foregroundStyle(selected ? Color.accentColor : .secondary)
+              .frame(width: 17)
+              .accessibilityHidden(true)
+            Text(page.title).font(.callout.weight(selected ? .semibold : .regular))
+            Spacer()
+          }
+          .padding(.horizontal, 8)
+          .padding(.vertical, 5)
+          .contentShape(Rectangle())
+          .background(selected ? Color.accentColor.opacity(0.15) : .clear, in: RoundedRectangle(cornerRadius: 5))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+      }
+    }
+    .padding(.horizontal, 11)
+    .padding(.vertical, 8)
+  }
+
+  @MainActor private func scan(excludes: [String]) async {
+    scanning = true
+    readingStatuses = false
+    let scan = await Task.detached(priority: .utility) { findRepositories(excludes: excludes) }.value
+    guard !Task.isCancelled else { return }
+    let newFolders = RepositoryFolder.tree(paths: scan.repos, root: home.path)
+    if folders.isEmpty { expanded = Set(newFolders.map(\.id)) }
+    folders = newFolders
+    paths = scan.repos
+    unreadable = scan.unreadable.count
+    if let selectedPath, !paths.contains(selectedPath) { self.selectedPath = nil }
+    let currentPaths = Set(paths)
+    summaries = summaries.filter { path, _ in currentPaths.contains(path) }
+    scanning = false
+    readingStatuses = true
+
+    for path in scan.repos {
+      let summary = await Task.detached(priority: .utility) { Result { try RepositoryGit(path: path).summary() } }.value
+      guard !Task.isCancelled else { return }
+      summaries[path] = summary
+    }
+    readingStatuses = false
+  }
+}
+
+private enum FinderPage: String, CaseIterable, Identifiable {
+  case results, tagged, excludes
+
+  var id: Self { self }
+
+  var title: String {
+    switch self {
+    case .results: L("Last Run")
+    case .tagged: L("Tagged Folders")
+    case .excludes: L("Excluded Folders")
+    }
+  }
+
+  var symbol: String {
+    switch self {
+    case .results: "clock.arrow.circlepath"
+    case .tagged: "tag"
+    case .excludes: "folder.badge.minus"
+    }
+  }
+}
+
+private struct FinderWorkspace: View {
+  @ObservedObject var model: Model
+  let page: FinderPage
+  let searchFocused: Bool
+
+  @State private var showSchedule = false
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      VStack(alignment: .leading, spacing: 8) {
+        HStack {
+          Label(page.title, systemImage: page.symbol)
+            .font(.title2.weight(.semibold))
+            .accessibilityAddTraits(.isHeader)
+          Spacer()
+          if page == .results { syncActions }
+        }
+        if page == .results { schedule }
+      }
+      .padding(20)
+      .background(.bar)
+      Divider()
+
+      Group {
+        switch page {
+        case .results: ResultTab(model: model)
+        case .tagged: TaggedTab(model: model)
+        case .excludes: ExcludesTab(model: model)
+        }
+      }
+      .padding(18)
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+    .sheet(isPresented: $showSchedule) { ScheduleSheet(model: model, draft: model.settings) }
+  }
+
+  private var syncActions: some View {
+    HStack(spacing: 8) {
+      Button(L("Open Full Log")) { model.openFullLog() }
+      Button { model.syncNow() } label: {
+        if model.syncing {
+          HStack(spacing: 6) { ProgressView().controlSize(.small); Text(L("Syncing…")) }
+        } else {
+          Label(L("Sync Now"), systemImage: "arrow.triangle.2.circlepath")
+        }
+      }
+      .buttonStyle(.borderedProminent)
+      .keyboardShortcut(searchFocused ? nil : .defaultAction)
+      .disabled(model.syncing || model.busy)
+    }
+  }
+
+  private var schedule: some View {
+    HStack(spacing: 8) {
+      if !model.settings.exists {
+        Label(L("No scheduled sync (run install.sh)"), systemImage: "clock.badge.exclamationmark")
+          .foregroundStyle(.orange)
+      } else {
+        Group {
+          if let next = model.settings.nextRun() {
+            Label(L("Next: %@", displayDate(next)), systemImage: "clock")
+          } else {
+            Label(L("No automatic sync"), systemImage: "pause.circle")
+          }
+        }
+        .foregroundStyle(.secondary)
+        .help(model.settings.runAtLoad ? L("%@, and at login", model.settings.summary) : model.settings.summary)
+        Button(L("Change…")) { showSchedule = true }
+          .controlSize(.small)
+          .disabled(model.busy || model.syncing)
+      }
+    }
+    .font(.callout)
+  }
+}

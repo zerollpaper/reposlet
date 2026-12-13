@@ -3,43 +3,89 @@ import SwiftUI
 struct CommitGraph: View {
   let history: RepositoryHistory
   @Binding var selection: String?
+  let onSelect: () -> Void
 
-  private let laneSpacing: CGFloat = 12
   private let rowHeight: CGFloat = 32
+  private let horizontalInset: CGFloat = 14
+  private let hashWidth: CGFloat = 68
+  private let dateWidth: CGFloat = 90
 
   var body: some View {
-    let width = CGFloat(history.lanes.map(\.width).max() ?? 1) * laneSpacing + 12
-    List(selection: $selection) {
-      ForEach(Array(history.commits.enumerated()), id: \.element.id) { index, node in
-        let row = history.lanes[index]
-        let joinsPreviousRow = index > 0 && history.lanes[index - 1].edges.contains { $0.to == row.column }
-        HStack(spacing: 8) {
-          lanes(row, joinsPreviousRow: joinsPreviousRow)
-            .frame(width: width, height: rowHeight)
-            .accessibilityHidden(true)
-          Text(node.commit.shortHash).font(.caption.monospaced()).foregroundStyle(.secondary)
-          Text(node.commit.subject.isEmpty ? L("(No subject)") : node.commit.subject)
-            .lineLimit(1).layoutPriority(1)
-          Spacer(minLength: 0)
-          if !node.commit.refs.isEmpty {
-            Text(node.commit.refs.joined(separator: ", "))
-              .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-              .help(node.commit.refs.joined(separator: ", "))
-          }
-        }
-        .frame(height: rowHeight)
-        .contentShape(Rectangle())
-        .listRowInsets(EdgeInsets(top: 0, leading: 6, bottom: 0, trailing: 8))
-        .listRowSeparator(.hidden)
-        .tag(node.id)
-        .help("\(node.commit.subject)\n\(node.commit.author) · \(displayDate(node.commit.date))")
+    let laneCount = CGFloat(history.lanes.map(\.width).max() ?? 1)
+    let laneSpacing = min(13, 150 / laneCount)
+    let width = max(38, laneCount * laneSpacing + 12)
+    VStack(spacing: 0) {
+      HStack(spacing: 9) {
+        Text(L("Graph")).frame(width: width, alignment: .leading)
+        Text(L("Message"))
+        Spacer()
+        Text(L("Hash")).frame(width: hashWidth, alignment: .leading)
+        Text(L("Date")).frame(width: dateWidth, alignment: .trailing)
       }
+      .font(.caption.weight(.medium))
+      .foregroundStyle(.secondary)
+      .padding(.horizontal, horizontalInset + 8)
+      .frame(height: 25)
+      .background(Color(nsColor: .windowBackgroundColor).opacity(0.55))
+      Divider()
+
+      List(selection: Binding(get: { selection }, set: { value in
+        selection = value
+        if value != nil { onSelect() }
+      })) {
+        ForEach(Array(history.commits.enumerated()), id: \.element.id) { index, node in
+          let row = history.lanes[index]
+          let joinsPrevious = index > 0 && history.lanes[index - 1].edges.contains { $0.to == row.column }
+          HStack(spacing: 9) {
+            lanes(row, joinsPreviousRow: joinsPrevious, laneSpacing: laneSpacing, selected: selection == node.id)
+              .frame(width: width, height: rowHeight)
+              .accessibilityHidden(true)
+            Text(node.commit.subject.isEmpty ? L("(No subject)") : node.commit.subject)
+              .font(.callout.weight(selection == node.id ? .medium : .regular)).lineLimit(1).layoutPriority(1)
+            Spacer(minLength: 0)
+            references(node.commit.refs)
+            Text(node.commit.shortHash)
+              .font(.caption.monospaced()).foregroundStyle(.secondary)
+              .frame(width: hashWidth, alignment: .leading)
+            Text(node.commit.date.formatted(.dateTime.year().month(.abbreviated).day().locale(uiLocale)))
+              .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+              .lineLimit(1).frame(width: dateWidth, alignment: .trailing)
+          }
+          .frame(height: rowHeight)
+          .contentShape(Rectangle())
+          .listRowInsets(EdgeInsets(top: 0, leading: horizontalInset, bottom: 0, trailing: horizontalInset))
+          .listRowSeparator(.hidden)
+          .listRowBackground(index.isMultiple(of: 2) ? Color.clear : Color(nsColor: .windowBackgroundColor).opacity(0.3))
+          .tag(node.id)
+          .help("\(node.commit.subject)\n\(node.commit.author) · \(displayDate(node.commit.date))")
+        }
+      }
+      .listStyle(.plain)
+      .environment(\.defaultMinListRowHeight, rowHeight)
     }
-    .listStyle(.plain)
-    .environment(\.defaultMinListRowHeight, rowHeight)
   }
 
-  private func lanes(_ row: GraphLaneRow, joinsPreviousRow: Bool) -> some View {
+  private func references(_ refs: [String]) -> some View {
+    HStack(spacing: 4) {
+      ForEach(Array(refs.prefix(2).enumerated()), id: \.offset) { _, ref in
+        Text(ref)
+          .lineLimit(1).truncationMode(.middle)
+          .frame(maxWidth: 128).fixedSize(horizontal: true, vertical: false)
+          .padding(.horizontal, 5).padding(.vertical, 2)
+          .foregroundStyle(ref.hasPrefix("HEAD") ? Color.accentColor : .secondary)
+          .background(Color.accentColor.opacity(ref.hasPrefix("HEAD") ? 0.16 : 0.08),
+                      in: RoundedRectangle(cornerRadius: 4))
+      }
+      if refs.count > 2 { Text("+\(refs.count - 2)").foregroundStyle(.secondary) }
+    }
+    .font(.caption2.weight(.medium))
+    .help(refs.joined(separator: ", "))
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(refs.joined(separator: ", "))
+  }
+
+  private func lanes(_ row: GraphLaneRow, joinsPreviousRow: Bool,
+                     laneSpacing: CGFloat, selected: Bool) -> some View {
     Canvas { context, size in
       let center = size.height / 2
       func x(_ column: Int) -> CGFloat { 8 + CGFloat(column) * laneSpacing }
@@ -61,8 +107,12 @@ struct CommitGraph: View {
         lines.addLine(to: CGPoint(x: x(row.column), y: center))
       }
       context.stroke(lines, with: .color(.accentColor.opacity(0.65)), lineWidth: 1.5)
-      let dot = CGRect(x: x(row.column) - 3.5, y: center - 3.5, width: 7, height: 7)
+      let radius = min(selected ? 5.0 : 3.4, laneSpacing / 2)
+      let dot = CGRect(x: x(row.column) - radius, y: center - radius, width: 2 * radius, height: 2 * radius)
       context.fill(Path(ellipseIn: dot), with: .color(.accentColor))
+      if selected {
+        context.stroke(Path(ellipseIn: dot.insetBy(dx: -2, dy: -2)), with: .color(.accentColor.opacity(0.6)), lineWidth: 1)
+      }
     }
   }
 }
@@ -74,13 +124,13 @@ struct PatchView: NSViewRepresentable {
     let scrollView = NSScrollView()
     scrollView.hasVerticalScroller = true
     scrollView.hasHorizontalScroller = true
-    scrollView.borderType = .bezelBorder
+    scrollView.borderType = .noBorder
     let editor = NSTextView()
     editor.isEditable = false
     editor.isRichText = false
     editor.isHorizontallyResizable = true
     editor.isVerticallyResizable = true
-    editor.textContainerInset = NSSize(width: 6, height: 6)
+    editor.textContainerInset = NSSize(width: 12, height: 10)
     editor.textContainer?.widthTracksTextView = false
     editor.textContainer?.containerSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
     editor.setAccessibilityLabel(L("Diff"))
@@ -91,21 +141,40 @@ struct PatchView: NSViewRepresentable {
   func updateNSView(_ scrollView: NSScrollView, context: Context) {
     guard let editor = scrollView.documentView as? NSTextView, editor.string != text else { return }
     let attributes: [NSAttributedString.Key: Any] = [
-      .font: NSFont.monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular),
+      .font: NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular),
       .foregroundColor: NSColor.labelColor
     ]
     let patch = NSMutableAttributedString(string: text, attributes: attributes)
     let contents = text as NSString
+    var insideHunk = false
     contents.enumerateSubstrings(in: NSRange(location: 0, length: contents.length), options: .byLines) {
       line, range, _, _ in
       guard let line else { return }
       let color: NSColor
-      if line.hasPrefix("+++") || line.hasPrefix("---") || line.hasPrefix("diff ") { color = .secondaryLabelColor }
-      else if line.hasPrefix("+") { color = .systemGreen }
-      else if line.hasPrefix("-") { color = .systemRed }
-      else if line.hasPrefix("@@") { color = .systemBlue }
-      else { return }
+      let background: NSColor?
+      if line.hasPrefix("diff ") {
+        insideHunk = false
+        color = .labelColor
+        background = NSColor.quaternaryLabelColor.withAlphaComponent(0.12)
+        patch.addAttribute(.font, value: NSFont.monospacedSystemFont(ofSize: 11.5, weight: .semibold), range: range)
+      } else if line.hasPrefix("@@") {
+        insideHunk = true
+        color = .systemBlue
+        background = NSColor.systemBlue.withAlphaComponent(0.10)
+      } else if insideHunk && line.hasPrefix("+") {
+        color = .systemGreen
+        background = NSColor.systemGreen.withAlphaComponent(0.09)
+      } else if insideHunk && line.hasPrefix("-") {
+        color = .systemRed
+        background = NSColor.systemRed.withAlphaComponent(0.09)
+      } else if line.hasPrefix("+++ ") || line.hasPrefix("--- ") || line.hasPrefix("index ") {
+        color = .secondaryLabelColor
+        background = nil
+      } else {
+        return
+      }
       patch.addAttribute(.foregroundColor, value: color, range: range)
+      if let background { patch.addAttribute(.backgroundColor, value: background, range: range) }
     }
     editor.textStorage?.setAttributedString(patch)
     editor.scrollRangeToVisible(NSRange(location: 0, length: 0))
