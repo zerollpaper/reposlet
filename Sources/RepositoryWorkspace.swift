@@ -255,20 +255,12 @@ struct RepositoryWorkspace: View {
         Text(L("Finder Tags")).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
           .accessibilityAddTraits(.isHeader)
         Spacer()
-        Menu {
-          Picker(L("Language"), selection: $model.language) {
-            Text(L("System Setting")).tag("")
-            Text("English").tag("en")
-            Text("日本語").tag("ja")
-          }
-          .pickerStyle(.inline)
-        } label: {
-          Image(systemName: "globe")
+        Button { model.openSettings(nil) } label: {
+          Image(systemName: "gearshape")
         }
-        .menuStyle(.borderlessButton)
-        .fixedSize()
-        .help(L("Language"))
-        .accessibilityLabel(L("Language"))
+        .buttonStyle(.borderless)
+        .help(L("Settings…"))
+        .accessibilityLabel(L("Settings…"))
       }
       .padding(.horizontal, 6)
       .padding(.bottom, 2)
@@ -323,7 +315,7 @@ struct RepositoryWorkspace: View {
 }
 
 private enum FinderPage: String, CaseIterable, Identifiable {
-  case results, tagged, excludes
+  case results, tagged
 
   var id: Self { self }
 
@@ -331,7 +323,6 @@ private enum FinderPage: String, CaseIterable, Identifiable {
     switch self {
     case .results: L("Last Run")
     case .tagged: L("Tagged Folders")
-    case .excludes: L("Excluded Folders")
     }
   }
 
@@ -339,7 +330,6 @@ private enum FinderPage: String, CaseIterable, Identifiable {
     switch self {
     case .results: "clock.arrow.circlepath"
     case .tagged: "tag"
-    case .excludes: "folder.badge.minus"
     }
   }
 }
@@ -348,8 +338,6 @@ private struct FinderWorkspace: View {
   @ObservedObject var model: Model
   let page: FinderPage
   let searchFocused: Bool
-
-  @State private var showSchedule = false
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
@@ -371,13 +359,11 @@ private struct FinderWorkspace: View {
         switch page {
         case .results: ResultTab(model: model)
         case .tagged: TaggedTab(model: model)
-        case .excludes: ExcludesTab(model: model)
         }
       }
       .padding(18)
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
-    .sheet(isPresented: $showSchedule) { ScheduleSheet(model: model, draft: model.settings) }
   }
 
   private var syncActions: some View {
@@ -411,7 +397,7 @@ private struct FinderWorkspace: View {
         }
         .foregroundStyle(.secondary)
         .help(model.settings.runAtLoad ? L("%@, and at login", model.settings.summary) : model.settings.summary)
-        Button(L("Change…")) { showSchedule = true }
+        Button(L("Change…")) { model.openSettings(.sync) }
           .controlSize(.small)
           .disabled(model.busy || model.syncing)
       }

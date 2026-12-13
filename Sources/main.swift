@@ -459,6 +459,8 @@ final class Model: ObservableObject {
       onLanguageChange?()
     }
   }
+  @Published var settingsPage: SettingsPage = .general
+  var openSettings: (SettingsPage?) -> Void = { _ in }
   var onLanguageChange: (() -> Void)?
 
   init() { load() }
@@ -805,113 +807,51 @@ struct TaggedTab: View {
   }
 }
 
-struct ExcludesTab: View {
-  @ObservedObject var model: Model
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      GroupBox {
-        VStack(alignment: .leading, spacing: 4) {
-          Label(L("Search scope: your whole home folder (~)"), systemImage: "magnifyingglass")
-          Label(L("Always excluded: folders whose names start with “.” and everything inside (tools keep settings and caches there)"), systemImage: "eye.slash")
-            .fixedSize(horizontal: false, vertical: true)
-        }
-        .font(.callout).frame(maxWidth: .infinity, alignment: .leading).padding(4)
-      }
-      HStack {
-        Text(L("Excluded folders (%d)", model.excludes.count)).font(.headline)
-        Spacer()
-        Button(L("Add Folder…")) { model.chooseExclusions() }.disabled(model.busy)
-      }
-      List(model.excludes, id: \.self) { path in
-        PathRow(path: path, symbol: "folder.badge.minus", tint: .secondary, onRemove: { model.removeExclusion(path) })
-      }
-      .listStyle(.inset(alternatesRowBackgrounds: true))
-      HStack(alignment: .top) {
-        Text(L("Excluding a folder removes the “Git” tag from it and from everything inside. After you stop excluding it, repositories inside are tagged at the next sync."))
-          .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        Spacer()
-        Button(L("Show excludes.txt")) { revealInFinder(excludesURL.path) }.controlSize(.small)
-      }
-    }
-  }
-}
-
-struct ScheduleSheet: View {
-  @ObservedObject var model: Model
-  @State var draft: JobSettings
-  @Environment(\.dismiss) private var dismiss
-
-  /// 時・分を DatePicker で扱うための橋渡し
-  var time: Binding<Date> {
-    Binding(
-      get: { Calendar.current.date(bySettingHour: draft.hour, minute: draft.minute, second: 0, of: Date()) ?? Date() },
-      set: { date in
-        let c = Calendar.current.dateComponents([.hour, .minute], from: date)
-        draft.hour = c.hour ?? 0
-        draft.minute = c.minute ?? 0
-      })
-  }
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 14) {
-      Text(L("Sync automatically")).font(.headline)
-      Picker(L("Sync automatically"), selection: $draft.mode) {
-        ForEach(ScheduleMode.allCases) { Text($0.title).tag($0) }
-      }
-      .pickerStyle(.segmented).labelsHidden()
-
-      Group {
-        switch draft.mode {
-        case .daily:
-          DatePicker(L("Time"), selection: time, displayedComponents: .hourAndMinute)
-        case .interval:
-          Picker(L("Interval"), selection: $draft.intervalHours) {
-            ForEach(intervalChoices, id: \.self) { Text(JobSettings.intervalTitle($0)).tag($0) }
-          }
-          DatePicker(L("Starting at"), selection: time, displayedComponents: .hourAndMinute)
-        case .off:
-          Text(L("Git Tag Sync does not sync automatically. You can always click Sync Now."))
-            .foregroundStyle(.secondary)
-        }
-      }
-      .frame(maxWidth: 260, alignment: .leading)
-
-      if draft.mode != .off {
-        Label(draft.summary, systemImage: "clock").font(.callout).foregroundStyle(.secondary)
-      }
-      Toggle(L("Also sync at login"), isOn: $draft.runAtLoad)
-      Text(L("If the Mac is asleep at a scheduled time, it syncs when the Mac wakes up. If you turn on “Also sync at login” and save, it also syncs right away."))
-        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-
-      HStack {
-        Spacer()
-        Button(L("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
-        Button(L("Save")) {
-          model.applySchedule(draft)
-          dismiss()
-        }
-        .keyboardShortcut(.defaultAction)
-        .disabled(draft == model.settings)
-      }
-    }
-    .padding(20)
-    .frame(width: 400)
-  }
-}
-
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
   let model = Model()
   var window: NSWindow?
+  var settingsWindow: NSWindow?
+
+  @objc func showSettings(_ sender: Any?) {
+    presentSettings(nil)
+  }
+
+  func presentSettings(_ page: SettingsPage?) {
+    if let page { model.settingsPage = page }
+    if settingsWindow == nil {
+      let view = SettingsView(model: model, draft: model.settings)
+      let panel = NSWindow(contentViewController: NSHostingController(rootView: view))
+      panel.styleMask = [.titled, .closable]
+      panel.title = L("Settings")
+      panel.isReleasedWhenClosed = false
+      panel.delegate = self
+      if let content = panel.contentView { panel.setContentSize(content.fittingSize) }
+      panel.center()
+      settingsWindow = panel
+    }
+    settingsWindow?.makeKeyAndOrderFront(nil)
+  }
+
+  func windowWillClose(_ notification: Notification) {
+    if notification.object as? NSWindow === settingsWindow { settingsWindow = nil }
+  }
+
+  func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+    window?.makeKeyAndOrderFront(nil)
+    return true
+  }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     buildMenu()
+    model.openSettings = { [weak self] page in self?.presentSettings(page) }
     model.onLanguageChange = { [weak self] in
+      self?.settingsWindow?.title = L("Settings")
       self?.buildMenu()
       self?.model.objectWillChange.send()
     }
 
     let window = NSWindow(contentViewController: NSHostingController(rootView: RepositoryWorkspace(model: model)))
+    window.isReleasedWhenClosed = false
     window.title = "Git Tag Sync"
     window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
     window.contentMinSize = NSSize(width: 880, height: 620)
@@ -932,6 +872,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     appMenu.addItem(withTitle: L("About Git Tag Sync"),
                     action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
     appMenu.addItem(.separator())
+    appMenu.addItem(withTitle: L("Settings…"), action: #selector(showSettings(_:)), keyEquivalent: ",").target = self
+    appMenu.addItem(.separator())
     appMenu.addItem(withTitle: L("Quit Git Tag Sync"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     appItem.submenu = appMenu
     let editItem = NSMenuItem()
@@ -947,23 +889,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let windowMenu = NSMenu(title: L("Window"))
     windowMenu.addItem(withTitle: L("Close"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
     windowItem.submenu = windowMenu
-    // 言語（サイドバーの地球儀と同じ）
-    let languageItem = NSMenuItem()
-    mainMenu.addItem(languageItem)
-    let languageMenu = NSMenu(title: L("Language"))
-    for (title, code) in [(L("System Setting"), ""), ("English", "en"), ("日本語", "ja")] {
-      let item = NSMenuItem(title: title, action: #selector(chooseLanguage(_:)), keyEquivalent: "")
-      item.target = self
-      item.representedObject = code
-      item.state = model.language == code ? .on : .off
-      languageMenu.addItem(item)
-    }
-    languageItem.submenu = languageMenu
     NSApp.mainMenu = mainMenu
-  }
-
-  @objc func chooseLanguage(_ sender: NSMenuItem) {
-    model.language = sender.representedObject as? String ?? ""
   }
 
   func applicationDidBecomeActive(_ notification: Notification) {

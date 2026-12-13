@@ -69,7 +69,10 @@ The **Finder Tags** section of the sidebar opens the tag management pages:
 
 - **Last Run**: status, time, counts (unchanged, tagged, untagged), the folders that changed, warnings and the log of that run. If some folders could not be read, it points you to Full Disk Access.
 - **Tagged Folders**: every folder that currently has the "Git" tag (found with Spotlight). Show it in Finder or exclude it.
-- **Excluded Folders**: the search scope and the excluded folders. Add folders with "Add Folder…" and remove them with "−". **Excluding a folder removes the "Git" tag from it and from everything inside it.** After you stop excluding it, the repositories inside are tagged at the next sync.
+
+Open **Git Tag Sync → Settings…** (⌘,) or click the sidebar gear without leaving the current repository. Choose the language in **General** and the schedule in **Finder Tag Sync**.
+
+**Search & Exclusions** shows the search scope and excluded folders shared by the repository browser and tag sync. Add folders with "Add Folder…" and remove them with "−". **Excluding a folder removes the "Git" tag from it and from everything inside it.** After you stop excluding it, the repositories inside are tagged at the next sync.
 
 The local-only count includes each commit reachable from any local branch that is absent from the locally fetched remote refs. It includes branches without an upstream and branches checked out elsewhere. A pushed branch can have zero local-only commits while still awaiting a merge into `main`. Use the refresh button to reread the local state. The browser uses the remote refs already on disk and does not fetch or change repositories.
 
@@ -79,7 +82,7 @@ The **Last Run** header shows the next scheduled run, "Change…" (change the sc
 
 ### Schedule
 
-Click "Change…" next to the next run to choose when to sync automatically:
+Open Settings → Finder Tag Sync or click "Change…" next to the next run. Choose a schedule and click Save.
 
 - **Every day** at a time,
 - **Every few hours**: every 1, 2, 3, 4, 6, 8 or 12 hours from a start time,
@@ -99,7 +102,7 @@ Each sync is appended to `~/Library/Logs/git-tag-sync.log`: a start line, the fo
 
 ### Language
 
-The app and its log are in English or Japanese. By default they follow your macOS language. To choose one for this app only, use the globe button in the sidebar or the Language menu ("System Setting", "English" or "日本語"); the window switches at once, and the scheduled sync writes its log in the same language. `install.sh` and `uninstall.sh` follow `LANG` (or your macOS language if `LANG` is not set).
+The app and its log are in English or Japanese. By default they follow your macOS language. To choose one for this app only, use Settings → General → Language ("System Setting", "English" or "日本語"); the window switches at once, and the scheduled sync writes its log in the same language. `install.sh` and `uninstall.sh` follow `LANG` (or your macOS language if `LANG` is not set).
 
 ## Uninstall
 
