@@ -11,6 +11,8 @@ struct RepositoryWorkspace: View {
   @State private var selectedPath: String?
   @State private var maintenancePage: FinderPage?
   @State private var query = ""
+  @State private var statusFilter = RepositoryStatusFilter.all
+  @State private var collapsedFilteredFolders: Set<String> = []
   @State private var resultCursor = SearchResultCursor<String>()
   @FocusState private var searchFocused: Bool
   @State private var focusAfterShowingSidebar = false
@@ -128,12 +130,21 @@ struct RepositoryWorkspace: View {
   }
 
   private var sidebar: some View {
-    VStack(alignment: .leading, spacing: 0) {
+    let matchingPaths = matchingRepositories
+    let flatSearch = !search.isEmpty && !isFiltering
+    let entries = flatSearch
+      ? matchingPaths.map { Entry(folder: RepositoryFolder(id: $0, isRepository: true, folders: []), depth: 0) }
+      : visibleEntries(isFiltering ? RepositoryFolder.tree(paths: matchingPaths, root: home.path) : folders)
+    let candidates = search.isEmpty ? [] : entries.filter { $0.folder.isRepository }.map(\.id)
+    return VStack(alignment: .leading, spacing: 0) {
       HStack(spacing: 8) {
         Text(L("Repositories"))
           .font(.headline.weight(.semibold)).foregroundStyle(.secondary)
           .accessibilityAddTraits(.isHeader)
-        if !paths.isEmpty { Text(paths.count.formatted()).font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
+        if !paths.isEmpty {
+          Text(isFiltering ? L("%1$d of %2$d repositories", matchingPaths.count, paths.count) : paths.count.formatted())
+            .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+        }
         Spacer()
         if scanning || readingStatuses { ProgressView().controlSize(.small) }
       }
@@ -141,12 +152,28 @@ struct RepositoryWorkspace: View {
       .padding(.top, 8)
       .padding(.bottom, 10)
 
-      searchField
-        .padding(.horizontal, 12)
-        .padding(.bottom, 8)
+      HStack(spacing: 6) {
+        searchField(candidates: candidates)
+        filterMenu
+      }
+      .padding(.horizontal, 12)
+      .padding(.bottom, 8)
 
-      repositoryList
+      if isFiltering { activeFilter }
+
+      repositoryList(entries: entries, empty: matchingPaths.isEmpty, flatSearch: flatSearch)
         .frame(maxHeight: .infinity)
+
+      if isFiltering && paths.contains(where: { path in
+        if case .failure = summaries[path] { return true }
+        return false
+      }) {
+        Label(L("Some repository statuses are unavailable."), systemImage: "exclamationmark.circle")
+          .foregroundStyle(.secondary)
+          .font(.caption)
+          .padding(.horizontal, 14)
+          .padding(.top, 4)
+      }
 
       if unreadable > 0 {
         Label(L("%d folders could not be read.", unreadable), systemImage: "exclamationmark.triangle")
@@ -168,11 +195,61 @@ struct RepositoryWorkspace: View {
     .id(model.language)
   }
 
-  private var searchField: some View {
+  private var isFiltering: Bool { statusFilter != .all }
+
+  private func filterTitle(_ filter: RepositoryStatusFilter) -> String {
+    switch filter {
+    case .all: L("All repositories")
+    case .changesOrLocalCommits: L("Changes or local-only commits")
+    case .uncommittedChanges: L("With uncommitted changes")
+    case .localOnlyCommits: L("With local-only commits")
+    }
+  }
+
+  private var filterMenu: some View {
+    Menu {
+      Picker(L("Filter repositories"), selection: $statusFilter) {
+        ForEach(RepositoryStatusFilter.allCases, id: \.self) { option in
+          Text(filterTitle(option)).tag(option)
+        }
+      }
+      .pickerStyle(.inline)
+    } label: {
+      Label(L("Filter repositories"), systemImage: isFiltering
+            ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+        .labelStyle(.iconOnly)
+        .foregroundStyle(isFiltering ? Color.accentColor : .secondary)
+        .frame(width: 24, height: 24)
+    }
+    .menuStyle(.borderlessButton)
+    .menuIndicator(.hidden)
+    .fixedSize()
+    .help(filterTitle(statusFilter))
+    .accessibilityValue(filterTitle(statusFilter))
+    .onChange(of: statusFilter) {
+      resultCursor.reset()
+      collapsedFilteredFolders.removeAll()
+    }
+  }
+
+  private var activeFilter: some View {
+    HStack(spacing: 6) {
+      Text(filterTitle(statusFilter)).lineLimit(1).foregroundStyle(.tint)
+      Button { statusFilter = .all } label: { Image(systemName: "xmark.circle.fill") }
+        .buttonStyle(.borderless)
+        .accessibilityLabel(L("Clear repository filter"))
+      Spacer(minLength: 0)
+    }
+    .font(.caption.weight(.medium))
+    .padding(.horizontal, 15)
+    .padding(.bottom, 6)
+  }
+
+  private func searchField(candidates: [String]) -> some View {
     ViewerSearchField(title: L("Search repositories"), shortcut: "⌘K", query: $query, focus: $searchFocused) { down in
-      resultCursor.move(down: down, through: matches)
+      resultCursor.move(down: down, through: candidates)
     } onSubmit: {
-      guard let path = resultCursor.result(in: matches) else { return }
+      guard let path = resultCursor.result(in: candidates) else { return }
       selection.wrappedValue = path
       searchFocused = false
     }
@@ -191,51 +268,38 @@ struct RepositoryWorkspace: View {
 
   private var search: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-  private var matches: [String] {
+  private var matchingRepositories: [String] {
     let term = search
-    guard !term.isEmpty else { return [] }
-    return paths.filter { $0.localizedStandardContains(term) || shortPath($0).localizedStandardContains(term) }
+    if term.isEmpty && !isFiltering { return paths }
+    return paths.filter { path in
+      guard term.isEmpty || path.localizedStandardContains(term) || shortPath(path).localizedStandardContains(term)
+      else { return false }
+      return statusFilter.includes(summaries[path].flatMap { try? $0.get() })
+    }
   }
 
-  @ViewBuilder private var repositoryList: some View {
-    let isSearching = !search.isEmpty
-    let results = isSearching ? matches : []
+  @ViewBuilder private func repositoryList(entries: [Entry], empty: Bool, flatSearch: Bool) -> some View {
     if scanning && paths.isEmpty {
       ProgressView(L("Finding repositories…")).controlSize(.small)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    } else if paths.isEmpty || (isSearching && results.isEmpty) {
-      ContentUnavailableView(isSearching ? L("No matching repositories") : L("No repositories found"),
-                             systemImage: isSearching ? "magnifyingglass" : "folder")
+    } else if empty && isFiltering && (scanning || readingStatuses) {
+      ProgressView(L("Reading status…")).controlSize(.small)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    } else if empty {
+      let constrained = isFiltering || !search.isEmpty
+      ContentUnavailableView(constrained ? L("No matching repositories") : L("No repositories found"),
+                             systemImage: constrained ? "magnifyingglass" : "folder")
     } else {
       ScrollViewReader { scroll in
         List(selection: selection) {
-          if isSearching {
-            ForEach(results, id: \.self) { path in
-              repositoryRow(path, depth: 0, showPath: true)
-                .searchCandidate(resultCursor.candidate == path)
-                .id(path)
-            }
-          } else {
-            ForEach(visibleEntries(folders)) { entry in
-              let folder = entry.folder
-              if folder.isRepository {
-                repositoryRow(folder.id, depth: entry.depth, showPath: false, folder: folder)
-              } else {
-                Button { toggleFolder(folder.id) } label: {
-                  HStack(spacing: 6) {
-                    disclosure(for: folder.id)
-                    Image(systemName: expanded.contains(folder.id) ? "folder.fill" : "folder")
-                      .foregroundStyle(.secondary)
-                    Text(folder.name).lineLimit(1)
-                    Spacer(minLength: 0)
-                  }
-                  .padding(.leading, CGFloat(entry.depth) * 11)
-                  .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(folder.name)
-                .accessibilityValue(expanded.contains(folder.id) ? L("Expanded") : L("Collapsed"))
-              }
+          ForEach(entries) { entry in
+            let folder = entry.folder
+            if folder.isRepository {
+              repositoryRow(folder.id, depth: entry.depth, showPath: flatSearch, folder: folder)
+                .searchCandidate(resultCursor.candidate == folder.id)
+                .id(folder.id)
+            } else {
+              folderRow(entry)
             }
           }
         }
@@ -260,21 +324,50 @@ struct RepositoryWorkspace: View {
   private func visibleEntries(_ folders: [RepositoryFolder], depth: Int = 0) -> [Entry] {
     folders.flatMap { folder in
       [Entry(folder: folder, depth: depth)] +
-        (expanded.contains(folder.id) ? visibleEntries(folder.folders, depth: depth + 1) : [])
+        (isExpanded(folder.id) ? visibleEntries(folder.folders, depth: depth + 1) : [])
     }
   }
 
+  private func isExpanded(_ path: String) -> Bool {
+    isFiltering ? (!search.isEmpty || !collapsedFilteredFolders.contains(path)) : expanded.contains(path)
+  }
+
   private func toggleFolder(_ path: String) {
-    if expanded.contains(path) { expanded.remove(path) }
-    else { expanded.insert(path) }
+    if isFiltering {
+      if isExpanded(path) { collapsedFilteredFolders.insert(path) }
+      else { collapsedFilteredFolders.remove(path) }
+    } else if expanded.contains(path) {
+      expanded.remove(path)
+    } else {
+      expanded.insert(path)
+    }
   }
 
   private func disclosure(for path: String) -> some View {
-    Image(systemName: expanded.contains(path) ? "chevron.down" : "chevron.right")
+    Image(systemName: isExpanded(path) ? "chevron.down" : "chevron.right")
       .font(.system(size: 8, weight: .semibold))
       .foregroundStyle(.secondary)
       .frame(width: 10)
       .accessibilityHidden(true)
+  }
+
+  private func folderRow(_ entry: Entry) -> some View {
+    let folder = entry.folder
+    return Button { toggleFolder(folder.id) } label: {
+      HStack(spacing: 6) {
+        disclosure(for: folder.id)
+        Image(systemName: isExpanded(folder.id) ? "folder.fill" : "folder")
+          .foregroundStyle(.secondary)
+        Text(folder.name).lineLimit(1)
+        Spacer(minLength: 0)
+      }
+      .padding(.leading, CGFloat(entry.depth) * 11)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .disabled(isFiltering && !search.isEmpty)
+    .accessibilityLabel(folder.name)
+    .accessibilityValue(isExpanded(folder.id) ? L("Expanded") : L("Collapsed"))
   }
 
   private func repositoryRow(_ path: String, depth: Int, showPath: Bool, folder: RepositoryFolder? = nil) -> some View {
@@ -282,7 +375,8 @@ struct RepositoryWorkspace: View {
       if let folder, !folder.folders.isEmpty {
         Button { toggleFolder(path) } label: { disclosure(for: path) }
           .buttonStyle(.borderless)
-          .accessibilityLabel(expanded.contains(path) ? L("Collapse folder") : L("Expand folder"))
+          .disabled(isFiltering && !search.isEmpty)
+          .accessibilityLabel(isExpanded(path) ? L("Collapse folder") : L("Expand folder"))
       } else if !showPath {
         Spacer().frame(width: 10)
       }

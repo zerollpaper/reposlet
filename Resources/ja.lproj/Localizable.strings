@@ -203,3 +203,12 @@
 
 "No branch label on this line" = "この線にブランチ名のラベルはありません";
 "Leads to %@" = "下に %@";
+
+"All repositories" = "すべてのリポジトリ";
+"Filter repositories" = "リポジトリを絞り込む";
+"Changes or local-only commits" = "未コミットまたはローカルのみ";
+"With uncommitted changes" = "未コミットの変更あり";
+"With local-only commits" = "ローカルのみのコミットあり";
+"Clear repository filter" = "リポジトリの絞り込みを解除";
+"%1$d of %2$d repositories" = "%1$d / %2$d";
+"Some repository statuses are unavailable." = "一部のリポジトリの状態を読み取れませんでした。";

@@ -26,6 +26,8 @@ import Foundation
     let standalone = RepositoryGit(path: noRemote.path)
     try expect(standalone.summary().comparison == .noRemote, "A repository without remotes has its own state")
     try expect(standalone.history(branch: nil, limit: 20).commits.isEmpty, "Unborn branches have an empty history")
+    try checkStatusFilters(standalone.summary(), matches: [.all])
+    try checkStatusFilters(nil, matches: [.all])
 
     try write("initial\n", "tracked file", in: repo)
     try git(repo, "add", "--", "tracked file")
@@ -33,6 +35,7 @@ import Foundation
     let root = try git(repo, "rev-parse", "HEAD")
     try git(repo, "remote", "add", "origin", "https://example.invalid/git-tag-sync")
     try expect(main.summary().comparison == .noRemoteRefs, "A remote with no fetched refs has its own state")
+    try checkStatusFilters(main.summary(), matches: [.all])
     try git(repo, "update-ref", "refs/remotes/origin/main", root)
     try git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
 
@@ -54,9 +57,11 @@ import Foundation
     var summary = try main.summary()
     try expect(summary.status.branch == "main" && summary.comparison == .localOnly(1),
                "Inactive branches without an upstream count once across all local refs")
+    try checkStatusFilters(summary, matches: [.all, .changesOrLocalCommits, .localOnlyCommits])
     try git(repo, "update-ref", "refs/remotes/origin/experiment", experiment)
     try expect(main.summary().comparison == .localOnly(0),
                "A commit available on a remote branch need not be merged into main")
+    try checkStatusFilters(main.summary(), matches: [.all])
 
     try write("main\n", "main file", in: repo)
     try git(repo, "add", "main file")
@@ -106,6 +111,9 @@ import Foundation
 
     summary = try main.summary()
     try expect(summary.changedFileCount == 3, "Count unique changed files across staged and unstaged states")
+    try checkStatusFilters(summary, matches: Set(RepositoryStatusFilter.allCases))
+    let withoutRemote = RepositorySummary(status: summary.status, branches: summary.branches, comparison: .noRemote)
+    try checkStatusFilters(withoutRemote, matches: [.all, .changesOrLocalCommits, .uncommittedChanges])
     for (area, content) in [(ChangeArea.staged, "+staged"), (.unstaged, "+unstaged"), (.untracked, "+untracked")] {
       let change = summary.status.changes.first { $0.area == area && $0.path != ".gitattributes" }!
       try expect(main.patch(for: .worktree(change)).text.contains(content), "Read \(area) diff")
@@ -249,6 +257,13 @@ import Foundation
                "Collapsing keeps the folder row and hides its descendants")
     try expect(folded.contains { $0.id == .file(1) } && folded.contains { $0.id == .file(4) },
                "Collapsing one folder leaves sibling changes visible")
+  }
+
+  private static func checkStatusFilters(
+    _ summary: RepositorySummary?, matches: Set<RepositoryStatusFilter>
+  ) throws {
+    let actual = Set(RepositoryStatusFilter.allCases.filter { $0.includes(summary) })
+    try expect(actual == matches, "Repository filters distinguish changes, local-only commits, and unknown status")
   }
 
   private static func checkGraphColorsAndHover(

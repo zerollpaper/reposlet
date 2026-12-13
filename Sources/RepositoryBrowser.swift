@@ -49,7 +49,7 @@ struct RepositoryStatusBadges: View {
           .help(gitErrorMessage(error))
       case .success(let summary):
         let count = summary.changedFileCount
-        if !compact || count > 0 || summary.status.didHitLimit {
+        if !compact || summary.hasUncommittedChanges {
           let countLabel = summary.status.didHitLimit ? "\(count)+" : "\(count)"
           badge(L("%@ changed files", countLabel), short: countLabel,
                 icon: "square.and.pencil", color: count > 0 ? .orange : .secondary)
@@ -63,7 +63,7 @@ struct RepositoryStatusBadges: View {
           if !compact || count > 0 {
             badge(L("%d local-only commits", count), short: "\(count)",
                   icon: "arrow.up.circle", color: count > 0 ? .accentColor : .secondary)
-          } else if summary.changedFileCount == 0 && !summary.status.didHitLimit {
+          } else if !summary.hasUncommittedChanges {
             badge(L("Clean"), short: nil, icon: "checkmark", color: .secondary)
           }
         }

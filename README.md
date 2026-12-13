@@ -71,6 +71,8 @@ The toolbar shows the selected repository’s name and path. Toggle the sidebar 
 
 The history graph uses color to help trace branches. Hover over a line or commit dot to highlight that path and see its branch labels.
 
+Use the filter button beside repository search to show repositories with uncommitted changes, local-only commits, or either. The filter works with name and path searches and keeps the matching repositories in their folder hierarchy.
+
 Press ⌘K to search repositories, ⌘F to filter changed files by name or path, and ⌘R to refresh repositories. In either search field, use ↑ or ↓ to highlight a match, then press Return to open it. Return opens a single match directly, and Escape clears the filter.
 
 The **Finder Tags** section of the sidebar opens the tag management pages:

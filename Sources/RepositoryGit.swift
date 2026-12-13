@@ -34,12 +34,30 @@ enum RemoteComparison: Equatable, Sendable {
   case localOnly(Int)
 }
 
+enum RepositoryStatusFilter: CaseIterable, Hashable {
+  case all, changesOrLocalCommits, uncommittedChanges, localOnlyCommits
+
+  func includes(_ summary: RepositorySummary?) -> Bool {
+    let changed = summary?.hasUncommittedChanges == true
+    let hasLocalCommits: Bool
+    if case .localOnly(let count) = summary?.comparison { hasLocalCommits = count > 0 }
+    else { hasLocalCommits = false }
+    switch self {
+    case .all: return true
+    case .changesOrLocalCommits: return changed || hasLocalCommits
+    case .uncommittedChanges: return changed
+    case .localOnlyCommits: return hasLocalCommits
+    }
+  }
+}
+
 struct RepositorySummary: Sendable {
   let status: RepoStatus
   let branches: [RepositoryBranch]
   let comparison: RemoteComparison
 
   var changedFileCount: Int { Set(status.changes.map(\.path)).count }
+  var hasUncommittedChanges: Bool { !status.changes.isEmpty || status.didHitLimit }
 }
 
 struct RepositoryGitError: LocalizedError, Sendable {
