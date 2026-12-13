@@ -186,3 +186,5 @@
 "Choose…" = "選択…";
 "Uncommitted changes" = "未コミットの変更";
 "Showing a partial list" = "変更の一部を表示中";
+"Open %@ in Browser" = "%@ をブラウザで開く";
+"Remotes" = "リモート";

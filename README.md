@@ -63,7 +63,7 @@ The legacy `-certpbe`/`-keypbe`/`-macalg` options are needed because the keychai
 
 ## Usage
 
-The sidebar opens to your repositories. Expand a folder or search by name or path. Selecting a repository opens the commit graph and diff panes on the right. The branch menu above the graph filters the history. The sidebar uses the same discovery and exclusions as tag sync and flags working-tree changes, local-only commits, and repositories without a remote or fetched refs.
+The sidebar opens to your repositories. Expand a folder or search by name or path. Selecting a repository opens the commit graph and diff panes on the right. Click a remote name in the repository header to open its project page in your browser. The branch menu above the graph filters the history. The sidebar uses the same discovery and exclusions as tag sync and flags working-tree changes, local-only commits, and repositories without a remote or fetched refs.
 
 The **Finder Tags** section of the sidebar opens the tag management pages:
 

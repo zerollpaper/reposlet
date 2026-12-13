@@ -14,6 +14,8 @@ struct RepositoryDetail: View {
   @State private var history: RepositoryHistory?
   @State private var historyError: String?
   @State private var historyLoading = true
+  @State private var remoteLinks: [RepositoryRemoteLink] = []
+  @Environment(\.openURL) private var openURL
 
   private enum DiffMode: String {
     case commit, worktree, comparison
@@ -43,6 +45,12 @@ struct RepositoryDetail: View {
     }
     .task(id: HistoryRequest(branch: branch, limit: limit, refresh: refresh)) {
       await loadHistory()
+    }
+    .task(id: refresh) {
+      let git = git
+      let links = await Task.detached(priority: .utility) { (try? git.remoteLinks()) ?? [] }.value
+      guard !Task.isCancelled else { return }
+      remoteLinks = links
     }
     .onChange(of: branches, initial: true) { _, current in
       guard details != nil else { return }
@@ -82,6 +90,7 @@ struct RepositoryDetail: View {
 
         Spacer()
 
+        remoteControls
         Button { revealInFinder(git.path) } label: { Image(systemName: "folder") }
           .help(L("Show in Finder"))
           .accessibilityLabel(L("Show in Finder"))
@@ -103,6 +112,26 @@ struct RepositoryDetail: View {
     .padding(.vertical, 13)
     .frame(maxWidth: .infinity, alignment: .leading)
     .background(.bar)
+  }
+
+  @ViewBuilder private var remoteControls: some View {
+    if remoteLinks.count == 1, let link = remoteLinks.first {
+      Link(destination: link.url) {
+        Label(link.name, systemImage: "arrow.up.right")
+          .lineLimit(1)
+      }
+      .help(link.url.absoluteString)
+      .accessibilityLabel(L("Open %@ in Browser", link.name))
+    } else if !remoteLinks.isEmpty {
+      Menu {
+        ForEach(remoteLinks) { link in
+          Button(link.name) { openURL(link.url) }
+        }
+      } label: {
+        Label(L("Remotes"), systemImage: "arrow.up.right")
+      }
+      .fixedSize()
+    }
   }
 
   @ViewBuilder private func branchOptions(_ branches: [RepositoryBranch]) -> some View {

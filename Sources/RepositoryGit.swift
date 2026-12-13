@@ -45,7 +45,7 @@ struct RepositoryGit: Sendable {
         return RepositoryBranch(id: String(fields[0]), tip: String(fields[1]))
       }
     let comparison: RemoteComparison
-    if try run(["remote"]).text.isEmpty {
+    if try remoteNames().isEmpty {
       comparison = .noRemote
     } else if !branches.contains(where: \.isRemote) {
       comparison = .noRemoteRefs
@@ -58,6 +58,20 @@ struct RepositoryGit: Sendable {
       comparison = .localOnly(count)
     }
     return RepositorySummary(status: status, branches: branches, comparison: comparison)
+  }
+
+  func remoteLinks() throws -> [RepositoryRemoteLink] {
+    try remoteNames().compactMap { name in
+      // get-url applies Git's configured insteadOf rewrites without connecting.
+      guard let output = try? run(["remote", "get-url", "--"], rawArguments: [name]),
+            output.data.last == 10,
+            let url = String(data: output.data.dropLast(), encoding: .utf8) else { return nil }
+      return RepositoryRemoteLink(name: name, remoteURL: url)
+    }
+  }
+
+  private func remoteNames() throws -> [Data] {
+    try run(["remote"]).data.split(separator: 10)
   }
 
   // Status and worktree diffs can invoke configured clean/process filters (for example Git LFS).
@@ -80,9 +94,9 @@ struct RepositoryGit: Sendable {
 
   private func run(
     _ arguments: [String], config: [String] = [], limit: Int? = nil,
-    exitCodes: Set<Int32> = [0], pathspecs: [Data] = []
+    exitCodes: Set<Int32> = [0], rawArguments: [Data] = []
   ) throws -> Output {
-    let pathOptions = pathspecs.isEmpty ? ["--literal-pathspecs"] : ["-c", "core.precomposeUnicode=false"]
+    let pathOptions = rawArguments.isEmpty ? ["--literal-pathspecs"] : ["-c", "core.precomposeUnicode=false"]
     let argv = [
       "git", "--no-pager", "-C", path, "--git-dir=.git", "--work-tree=.",
       "-c", "core.fsmonitor=false", "-c", "color.ui=false"
@@ -94,7 +108,7 @@ struct RepositoryGit: Sendable {
     environment["GIT_TERMINAL_PROMPT"] = "0"
     environment["LC_ALL"] = "C"
     let pipe = Pipe()
-    let pid = try spawnGit(argv.map { Data($0.utf8) } + pathspecs, environment: environment, stdout: pipe)
+    let pid = try spawnGit(argv.map { Data($0.utf8) } + rawArguments, environment: environment, stdout: pipe)
     var reaped = false
     defer {
       if !reaped {
@@ -284,7 +298,7 @@ extension RepositoryGit {
     case .revision(let comparison, let file):
       let paths = [file.pathBytes] + (file.originalPathBytes.map { [$0] } ?? [])
       output = try run(comparison.arguments(options: diffOptions + ["--diff-filter=\(file.statusLetter)", "--patch"]),
-                       limit: limit, pathspecs: paths.map(exactPathspec))
+                       limit: limit, rawArguments: paths.map(exactPathspec))
     case .worktree(let change):
       let config = try filterOverrides()
       if change.area == .untracked {
@@ -296,7 +310,7 @@ extension RepositoryGit {
         let areaOptions = change.area == .staged ? ["--cached"] : []
         let paths = [change.path] + (change.originalPath.map { [$0] } ?? [])
         output = try run(["diff"] + diffOptions + areaOptions + ["--"], config: config, limit: limit,
-                         pathspecs: paths.map { exactPathspec(Data($0.utf8)) })
+                         rawArguments: paths.map { exactPathspec(Data($0.utf8)) })
       }
     }
     return GitPatch(text: output.text, truncated: output.truncated)

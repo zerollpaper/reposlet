@@ -88,6 +88,7 @@ import Foundation
                "Branch comparison opens the selected file at the common ancestor")
     try checkRevisionFiles(in: noRemote)
     try checkDiffFileTree()
+    try checkRemoteLinks(in: noRemote)
 
     try write("staged\n", "tracked file", in: repo)
     try git(repo, "add", "--", "tracked file")
@@ -246,6 +247,54 @@ import Foundation
                "Collapsing keeps the folder row and hides its descendants")
     try expect(folded.contains { $0.id == .file(1) } && folded.contains { $0.id == .file(4) },
                "Collapsing one folder leaves sibling changes visible")
+  }
+
+  private static func checkRemoteLinks(in folder: URL) throws {
+    let repository = RepositoryGit(path: folder.path)
+    try expect(repository.remoteLinks().isEmpty, "Do not invent remote links for a local repository")
+    let cases: [(String, String, String?)] = [
+      ("github", "git@github.com:team/project.git", "https://github.com/team/project"),
+      ("ssh443", "ssh://git@ssh.github.com:443/team/project.git", "https://github.com/team/project"),
+      ("gitlab", "git@gitlab.com:team/subgroup/project.git", "https://gitlab.com/team/subgroup/project"),
+      ("bitbucket", "git@ssh.bitbucket.org:team/project.git", "https://bitbucket.org/team/project"),
+      ("overleaf", "https://git:placeholder@git.overleaf.com/1234567", "https://www.overleaf.com/project/1234567"),
+      ("self-hosted", "https://alice:placeholder@forge.example.invalid:8443/team/a%20b.git/?auth=fixture#clone",
+       "https://forge.example.invalid:8443/team/a%20b"),
+      ("local", "/tmp/another repository", nil),
+      ("file", "file:///tmp/another%20repository", nil),
+      ("ssh-only", "ssh://git@example.invalid:2222/team/project.git", nil)
+    ]
+    for (name, remoteURL, _) in cases {
+      try git(folder, "remote", "add", name, remoteURL)
+    }
+    try git(folder, "config", "url.https://github.com/team/.insteadOf", "shortcut:")
+    try git(folder, "remote", "add", "rewritten", "shortcut:project.git")
+    let links = Dictionary(uniqueKeysWithValues: try repository.remoteLinks().map { ($0.name, $0.url.absoluteString) })
+    for (name, _, expected) in cases {
+      try expect(links[name] == expected, "Map the \(name) remote to the expected browser URL")
+    }
+    try expect(links["rewritten"] == "https://github.com/team/project", "Honor Git's effective fetch URL")
+    try expect(RepositoryRemoteLink(name: Data("malformed".utf8), remoteURL: "git@github.com:team/\nproject.git") == nil,
+               "Reject an address containing control characters")
+    try expect(RepositoryRemoteLink(name: Data("malformed".utf8), remoteURL: "git@github.com:team/project.git?auth=fixture#clone") == nil,
+               "Do not carry query or fragment text into an SCP-style browser link")
+
+    try git(folder, "config", "core.precomposeUnicode", "true")
+    let rawNames = [Data("é".utf8), Data("e\u{301}".utf8), Data([0xFF])]
+    let config = try FileHandle(forWritingTo: folder.appendingPathComponent(".git/config"))
+    _ = try config.seekToEnd()
+    for (index, name) in rawNames.enumerated() {
+      try config.write(contentsOf: Data("\n[remote \"".utf8) + name
+                       + Data("\"]\n  url = https://example.invalid/team/repo-\(index).git\n".utf8))
+    }
+    try config.write(contentsOf: Data("\n[remote \"newline\"]\n  url = \"https://example.invalid/team/project.git\\n\"\n".utf8))
+    try config.close()
+    let rawLinks = try repository.remoteLinks()
+    for (index, name) in rawNames.enumerated() {
+      let link = rawLinks.first { $0.id == name }
+      try expect(link?.url.path == "/team/repo-\(index)", "Preserve the exact Git name for each remote")
+    }
+    try expect(!rawLinks.contains { $0.name == "newline" }, "Reject a trailing newline in a configured URL")
   }
 
   private static func expect(_ condition: @autoclosure () throws -> Bool, _ message: String) throws {
