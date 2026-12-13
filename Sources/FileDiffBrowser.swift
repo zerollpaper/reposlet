@@ -112,20 +112,27 @@ struct FileDiffBrowser: View {
       } else if files.isEmpty {
         ContentUnavailableView(L("No changed files"), systemImage: "doc.text")
       } else {
-        HSplitView {
-          fileList(files).frame(minWidth: 150, idealWidth: 215, maxWidth: 260)
-          VStack(alignment: .leading, spacing: 0) {
-            if let selectedFile {
-              Text(selectedFile.fullPath)
-                .font(.caption.monospaced()).lineLimit(1).truncationMode(.middle)
-                .help(selectedFile.fullPath)
-                .padding(.horizontal, 12)
-                .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
-              Divider()
+        GeometryReader { pane in
+          // Both panes use the available height, even when the diff is a short placeholder.
+          HSplitView {
+            fileList(files)
+              .frame(height: pane.size.height, alignment: .topLeading)
+              .frame(minWidth: 150, idealWidth: 215, maxWidth: 260)
+            VStack(alignment: .leading, spacing: 0) {
+              if let selectedFile {
+                Text(selectedFile.fullPath)
+                  .font(.caption.monospaced()).lineLimit(1).truncationMode(.middle)
+                  .help(selectedFile.fullPath)
+                  .padding(.horizontal, 12)
+                  .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
+                Divider()
+              }
+              VStack(spacing: 0) { patchContent(request) }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            patchContent(request)
+            .frame(height: pane.size.height, alignment: .topLeading)
+            .frame(minWidth: 285, maxWidth: .infinity)
           }
-          .frame(minWidth: 285, maxWidth: .infinity)
         }
       }
     }
