@@ -7,7 +7,6 @@ struct RepositoryDetail: View {
 
   @State private var branchID: String?
   @State private var selectedCommitID: String?
-  @State private var selectedChangeID: String?
   @State private var baseID: String?
   @State private var comparisonBranchID: String?
   @State private var limit = 200
@@ -15,9 +14,6 @@ struct RepositoryDetail: View {
   @State private var history: RepositoryHistory?
   @State private var historyError: String?
   @State private var historyLoading = true
-  @State private var patch: GitPatch?
-  @State private var patchError: String?
-  @State private var patchLoading = false
 
   private enum DiffMode: String {
     case commit, worktree, comparison
@@ -29,30 +25,14 @@ struct RepositoryDetail: View {
     let refresh: Int
   }
 
-  private struct PatchRequest: Equatable {
-    let diff: RepositoryDiff?
-    let refresh: Int
-  }
-
   private var details: RepositorySummary? { summary.flatMap { try? $0.get() } }
   private var branches: [RepositoryBranch] { details?.branches ?? [] }
   private var branch: RepositoryBranch? { branches.first { $0.id == branchID } }
   private var selectedCommit: GraphCommit? { history?.commits.first { $0.id == selectedCommitID } }
-  private var changes: [FileChange] { details?.status.changes ?? [] }
-  private var selectedChange: FileChange? { changes.first { $0.id == selectedChangeID } }
   private var comparisonBranch: RepositoryBranch? { branches.first { $0.id == comparisonBranchID } }
   private var base: RepositoryBranch? { branches.first { $0.id == baseID && $0.id != comparisonBranchID } }
   private var headBranchID: String? {
     details?.status.branch.map { "refs/heads/" + $0 }
-  }
-
-  private var diff: RepositoryDiff? {
-    switch mode {
-    case .commit: selectedCommit.map { .commit($0.hash) }
-    case .worktree: selectedChange.map { .worktree($0) }
-    case .comparison:
-      if let comparisonBranch, let base { .branches(base: base.tip, tip: comparisonBranch.tip) } else { nil }
-    }
   }
 
   var body: some View {
@@ -63,12 +43,6 @@ struct RepositoryDetail: View {
     }
     .task(id: HistoryRequest(branch: branch, limit: limit, refresh: refresh)) {
       await loadHistory()
-    }
-    .task(id: PatchRequest(diff: diff, refresh: refresh)) {
-      await loadPatch()
-    }
-    .onChange(of: changes, initial: true) { _, current in
-      if !current.contains(where: { $0.id == selectedChangeID }) { selectedChangeID = current.first?.id }
     }
     .onChange(of: branches, initial: true) { _, current in
       guard details != nil else { return }
@@ -205,35 +179,36 @@ struct RepositoryDetail: View {
         if let selectedCommit {
           commitContext(selectedCommit)
           Divider()
-        }
-        patchContent
-      case .worktree:
-        if changes.isEmpty {
-          patchContent
+          revisionFiles(.commit(selectedCommit.hash))
         } else {
-          HSplitView {
-            changedFiles
-              .frame(minWidth: 145, idealWidth: 215, maxWidth: 240)
-            VStack(alignment: .leading, spacing: 0) {
-              if let selectedChange {
-                Text(selectedChange.originalPath.map { "\($0) → \(selectedChange.path)" } ?? selectedChange.path)
-                  .font(.caption.monospaced())
-                  .lineLimit(1).truncationMode(.middle)
-                  .padding(.horizontal, 12)
-                  .frame(maxWidth: .infinity, minHeight: 29, alignment: .leading)
-                Divider()
-              }
-              patchContent
-            }
-            .frame(minWidth: 305, maxWidth: .infinity)
-          }
+          diffPlaceholder(L("Select a commit"))
+        }
+      case .worktree:
+        if let details {
+          FileDiffBrowser(git: git, source: .worktree(details.status.changes), refresh: refresh)
+        } else if case .failure = summary {
+          diffPlaceholder(L("Status unavailable"))
+        } else {
+          diffPlaceholder(L("Reading status…"))
         }
       case .comparison:
         comparisonControls
         Divider()
-        patchContent
+        if let base, let comparisonBranch {
+          revisionFiles(.branches(base: base.tip, tip: comparisonBranch.tip))
+        } else {
+          diffPlaceholder(comparisonBranch == nil ? L("Select a branch") : L("Select a base branch"))
+        }
       }
     }
+  }
+
+  private func revisionFiles(_ comparison: RevisionComparison) -> some View {
+    FileDiffBrowser(git: git, source: .revision(comparison), refresh: refresh).id(comparison)
+  }
+
+  private func diffPlaceholder(_ message: String) -> some View {
+    ContentUnavailableView(message, systemImage: "doc.text.magnifyingglass")
   }
 
   private func commitContext(_ commit: GraphCommit) -> some View {
@@ -274,75 +249,6 @@ struct RepositoryDetail: View {
     .padding(.vertical, 8)
   }
 
-  private var changedFiles: some View {
-    List(selection: $selectedChangeID) {
-      ForEach([ChangeArea.staged, .unstaged, .untracked, .unmerged], id: \.self) { area in
-        let files = changes.filter { $0.area == area }
-        if !files.isEmpty {
-          Section(changeLabel(area)) {
-            ForEach(files) { change in
-              HStack(spacing: 6) {
-                Text(change.statusLetter).font(.caption.monospaced().weight(.semibold))
-                  .foregroundStyle(area == .unmerged ? Color.orange : .accentColor)
-                  .frame(minWidth: 16)
-                Text(change.path).font(.callout).lineLimit(1).truncationMode(.middle)
-              }
-              .tag(change.id)
-              .help(change.path)
-            }
-          }
-        }
-      }
-    }
-    .listStyle(.sidebar)
-    .accessibilityLabel(L("Changed files"))
-    .scrollContentBackground(.hidden)
-    .background(Color(nsColor: .windowBackgroundColor))
-  }
-
-  @ViewBuilder private var patchContent: some View {
-    if let patchError {
-      ContentUnavailableView(L("Diff unavailable"), systemImage: "exclamationmark.circle",
-                             description: Text(patchError))
-    } else if patchLoading {
-      ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
-    } else if let patch, !patch.text.isEmpty {
-      PatchView(text: patch.text)
-      if patch.truncated {
-        Divider()
-        Text(L("Showing the first 512 KiB of this diff."))
-          .font(.caption).foregroundStyle(.secondary)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .padding(.horizontal, 14).padding(.vertical, 5)
-      }
-    } else {
-      ContentUnavailableView(emptyDiffMessage, systemImage: "doc.text.magnifyingglass")
-    }
-  }
-
-  private var emptyDiffMessage: String {
-    switch mode {
-    case .commit: selectedCommit == nil ? L("Select a commit") : L("No changes")
-    case .worktree:
-      if case .failure = summary { L("Status unavailable") }
-      else if summary == nil { L("Reading status…") }
-      else { changes.isEmpty ? L("No changed files") : L("No patch for this file") }
-    case .comparison:
-      if comparisonBranch == nil { L("Select a branch") }
-      else if base == nil { L("Select a base branch") }
-      else { L("No changes") }
-    }
-  }
-
-  private func changeLabel(_ area: ChangeArea) -> String {
-    switch area {
-    case .staged: L("Staged")
-    case .unstaged: L("Unstaged")
-    case .untracked: L("Untracked")
-    case .unmerged: L("Conflict")
-    }
-  }
-
   @MainActor private func loadHistory() async {
     let git = git
     let request = HistoryRequest(branch: branch, limit: limit, refresh: refresh)
@@ -366,21 +272,6 @@ struct RepositoryDetail: View {
     }
   }
 
-  @MainActor private func loadPatch() async {
-    patchError = nil
-    patch = nil
-    patchLoading = false
-    guard let diff else { return }
-    patchLoading = true
-    let git = git
-    let result = await Task.detached(priority: .userInitiated) { Result { try git.patch(for: diff) } }.value
-    guard !Task.isCancelled else { return }
-    patchLoading = false
-    switch result {
-    case .success(let patch): self.patch = patch
-    case .failure(let error): patchError = gitErrorMessage(error)
-    }
-  }
 }
 
 private struct HistoryDiffSplit<History: View, Diff: View>: View {

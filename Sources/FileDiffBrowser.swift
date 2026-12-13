@@ -1,0 +1,277 @@
+import SwiftUI
+
+struct FileDiffBrowser: View {
+  enum Source {
+    case revision(RevisionComparison)
+    case worktree([FileChange])
+  }
+
+  let git: RepositoryGit
+  let source: Source
+  let refresh: Int
+
+  @State private var selection: Entry.ID?
+  @State private var listing: Listing?
+  @State private var loadedPatch: LoadedPatch?
+
+  private enum Entry: Hashable, Identifiable {
+    case revision(RevisionFile)
+    case worktree(FileChange)
+
+    enum ID: Hashable {
+      case revision(RevisionFile)
+      case worktree(String)
+    }
+
+    var id: ID {
+      switch self {
+      case .revision(let file): .revision(file)
+      case .worktree(let file): .worktree(file.id)
+      }
+    }
+
+    var path: String {
+      switch self {
+      case .revision(let file): file.path
+      case .worktree(let file): file.path
+      }
+    }
+
+    var originalPath: String? {
+      switch self {
+      case .revision(let file): file.originalPath
+      case .worktree(let file): file.originalPath
+      }
+    }
+
+    var statusLetter: String {
+      switch self {
+      case .revision(let file): file.statusLetter
+      case .worktree(let file): file.statusLetter
+      }
+    }
+
+    var fullPath: String {
+      originalPath.map { "\($0) → \(path)" } ?? path
+    }
+  }
+
+  private struct Listing {
+    let refresh: Int
+    let result: Result<[RevisionFile], Error>
+  }
+
+  private struct PatchRequest: Equatable {
+    let target: RepositoryDiff?
+    let refresh: Int
+  }
+
+  private struct LoadedPatch {
+    let request: PatchRequest
+    let result: Result<GitPatch, Error>
+  }
+
+  private var entries: [Entry] {
+    switch source {
+    case .revision:
+      return (try? currentListing?.get())?.map(Entry.revision) ?? []
+    case .worktree(let files):
+      return files.map(Entry.worktree)
+    }
+  }
+
+  private var currentListing: Result<[RevisionFile], Error>? {
+    guard let listing, listing.refresh == refresh else { return nil }
+    return listing.result
+  }
+
+  private func patchRequest(for file: Entry?) -> PatchRequest {
+    let target: RepositoryDiff?
+    switch (source, file) {
+    case (.revision(let revision), .revision(let file)):
+      target = .revision(revision, file)
+    case (.worktree, .worktree(let file)):
+      target = .worktree(file)
+    default:
+      target = nil
+    }
+    return PatchRequest(target: target, refresh: refresh)
+  }
+
+  var body: some View {
+    let files = entries
+    let selectedFile = files.first { $0.id == selection }
+    let request = patchRequest(for: selectedFile)
+    Group {
+      if case .revision = source, currentListing == nil {
+        ProgressView(L("Reading changed files…")).controlSize(.small)
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+      } else if case .failure(let error) = currentListing {
+        ContentUnavailableView(L("Changed files unavailable"), systemImage: "exclamationmark.circle",
+                               description: Text(gitErrorMessage(error)))
+      } else if files.isEmpty {
+        ContentUnavailableView(L("No changed files"), systemImage: "doc.text")
+      } else {
+        HSplitView {
+          fileList(files).frame(minWidth: 150, idealWidth: 215, maxWidth: 260)
+          VStack(alignment: .leading, spacing: 0) {
+            if let selectedFile {
+              Text(selectedFile.fullPath)
+                .font(.caption.monospaced()).lineLimit(1).truncationMode(.middle)
+                .help(selectedFile.fullPath)
+                .padding(.horizontal, 12)
+                .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
+              Divider()
+            }
+            patchContent(request)
+          }
+          .frame(minWidth: 285, maxWidth: .infinity)
+        }
+      }
+    }
+    .task(id: refresh) { await loadFiles() }
+    .task(id: request) { await loadPatch(request) }
+    .onChange(of: files.map(\.id)) { _, current in
+      if let selection, !current.contains(selection) { self.selection = nil }
+    }
+  }
+
+  private func fileList(_ files: [Entry]) -> some View {
+    VStack(alignment: .leading, spacing: 0) {
+      Text(L("Changed files (%d)", files.count))
+        .font(.caption.weight(.semibold))
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 12)
+        .frame(height: 30)
+        .accessibilityAddTraits(.isHeader)
+      Divider()
+      List(selection: $selection) {
+        switch source {
+        case .revision:
+          ForEach(files) { row($0) }
+        case .worktree(let changes):
+          ForEach([ChangeArea.staged, .unstaged, .untracked, .unmerged], id: \.self) { area in
+            let group = changes.filter { $0.area == area }.map(Entry.worktree)
+            if !group.isEmpty {
+              Section(changeLabel(area)) { ForEach(group) { row($0) } }
+            }
+          }
+        }
+      }
+      .listStyle(.sidebar)
+      .accessibilityLabel(L("Changed files"))
+      .scrollContentBackground(.hidden)
+    }
+    .background(Color(nsColor: .windowBackgroundColor))
+  }
+
+  private func row(_ file: Entry) -> some View {
+    let directory = (file.path as NSString).deletingLastPathComponent
+    let (color, label) = statusStyle(file)
+    return HStack(alignment: .firstTextBaseline, spacing: 7) {
+      Text(file.statusLetter)
+        .font(.caption.monospaced().weight(.semibold))
+        .foregroundStyle(color)
+        .padding(.horizontal, 3)
+        .frame(minWidth: 18)
+        .background(color.opacity(0.11), in: RoundedRectangle(cornerRadius: 3))
+        .accessibilityLabel(label)
+      VStack(alignment: .leading, spacing: 2) {
+        Text((file.path as NSString).lastPathComponent)
+          .font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
+        if !directory.isEmpty {
+          Text(directory).font(.caption2).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+        }
+      }
+    }
+    .padding(.vertical, 3)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .contentShape(Rectangle())
+    .tag(file.id)
+    .help(file.fullPath)
+  }
+
+  private func statusStyle(_ file: Entry) -> (Color, String) {
+    if case .worktree(let change) = file {
+      if change.area == .unmerged { return (.orange, L("Conflict")) }
+      if change.area == .untracked { return (.green, L("Untracked")) }
+    }
+    switch file.statusLetter {
+    case "A": return (.green, L("Added file"))
+    case "D": return (.red, L("Deleted file"))
+    case "R": return (.purple, L("Renamed file"))
+    case "C": return (.purple, L("Copied file"))
+    case "T": return (.orange, L("File type changed"))
+    default: return (.accentColor, L("Modified file"))
+    }
+  }
+
+  private func changeLabel(_ area: ChangeArea) -> String {
+    switch area {
+    case .staged: L("Staged")
+    case .unstaged: L("Unstaged")
+    case .untracked: L("Untracked")
+    case .unmerged: L("Conflict")
+    }
+  }
+
+  @ViewBuilder private func patchContent(_ request: PatchRequest) -> some View {
+    if request.target == nil {
+      ContentUnavailableView(L("Select a changed file"), systemImage: "doc.text.magnifyingglass")
+    } else if let loadedPatch, loadedPatch.request == request {
+      switch loadedPatch.result {
+      case .failure(let error):
+        ContentUnavailableView(L("Diff unavailable"), systemImage: "exclamationmark.circle",
+                               description: Text(gitErrorMessage(error)))
+      case .success(let patch):
+        let text = patch.fileContent
+        if text.trimmingCharacters(in: .newlines).isEmpty {
+          ContentUnavailableView(L("No patch for this file"), systemImage: "doc.text")
+        } else {
+          PatchView(text: text)
+          if patch.truncated {
+            Divider()
+            Text(L("Showing the first 512 KiB of this diff."))
+              .font(.caption).foregroundStyle(.secondary)
+              .frame(maxWidth: .infinity, alignment: .leading)
+              .padding(.horizontal, 14).padding(.vertical, 5)
+          }
+        }
+      }
+    } else {
+      ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+  }
+
+  @MainActor private func loadFiles() async {
+    guard case .revision(let comparison) = source else { return }
+    let currentRefresh = refresh
+    let git = git
+    let result = await Task.detached(priority: .userInitiated) {
+      Result { try git.changedFiles(in: comparison) }
+    }.value
+    guard !Task.isCancelled else { return }
+    listing = Listing(refresh: currentRefresh, result: result)
+  }
+
+  @MainActor private func loadPatch(_ request: PatchRequest) async {
+    guard let target = request.target else { return }
+    let git = git
+    let result = await Task.detached(priority: .userInitiated) { Result { try git.patch(for: target) } }.value
+    guard !Task.isCancelled else { return }
+    loadedPatch = LoadedPatch(request: request, result: result)
+  }
+}
+
+private extension GitPatch {
+  var fileContent: String {
+    guard text.hasPrefix("diff ") else { return text }
+    let lines = text.components(separatedBy: "\n")
+    let header = lines.prefix { !$0.hasPrefix("@@") }
+    // Keep metadata such as rename, file-mode and binary-file changes.
+    let metadata = header.dropFirst().filter {
+      !$0.hasPrefix("index ") && !$0.hasPrefix("--- ") && !$0.hasPrefix("+++ ")
+    }
+    return (metadata + lines.dropFirst(header.count)).joined(separator: "\n")
+  }
+}

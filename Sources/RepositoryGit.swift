@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 struct RepositoryBranch: Identifiable, Hashable, Sendable {
@@ -78,26 +79,30 @@ struct RepositoryGit: Sendable {
   }
 
   private func run(
-    _ arguments: [String], config: [String] = [], limit: Int? = nil, exitCodes: Set<Int32> = [0]
+    _ arguments: [String], config: [String] = [], limit: Int? = nil,
+    exitCodes: Set<Int32> = [0], pathspecs: [Data] = []
   ) throws -> Output {
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
-    process.arguments = [
-      "--no-pager", "-C", path, "--git-dir=.git", "--work-tree=.", "--literal-pathspecs",
+    let pathOptions = pathspecs.isEmpty ? ["--literal-pathspecs"] : ["-c", "core.precomposeUnicode=false"]
+    let argv = [
+      "git", "--no-pager", "-C", path, "--git-dir=.git", "--work-tree=.",
       "-c", "core.fsmonitor=false", "-c", "color.ui=false"
-    ] + config + arguments
+    ] + pathOptions + config + arguments
     var environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("GIT_") }
     environment["GIT_OPTIONAL_LOCKS"] = "0"
     environment["GIT_NO_LAZY_FETCH"] = "1"
     environment["GIT_ALLOW_PROTOCOL"] = ""
     environment["GIT_TERMINAL_PROMPT"] = "0"
     environment["LC_ALL"] = "C"
-    process.environment = environment
     let pipe = Pipe()
-    process.standardOutput = pipe
-    process.standardError = FileHandle.nullDevice
-    process.standardInput = FileHandle.nullDevice
-    try process.run()
+    let pid = try spawnGit(argv.map { Data($0.utf8) } + pathspecs, environment: environment, stdout: pipe)
+    var reaped = false
+    defer {
+      if !reaped {
+        try? pipe.fileHandleForReading.close()
+        _ = waitForGit(pid)
+      }
+    }
+    try pipe.fileHandleForWriting.close()
     var data = Data()
     var truncated = false
     // Always drain the pipe so Git can exit, even after reaching the display limit.
@@ -109,11 +114,65 @@ struct RepositoryGit: Sendable {
         data.append(chunk)
       }
     }
-    process.waitUntilExit()
-    guard exitCodes.contains(process.terminationStatus) else {
-      throw RepositoryGitError(command: arguments[0], status: process.terminationStatus)
+    let status = waitForGit(pid)
+    reaped = true
+    guard exitCodes.contains(status) else {
+      throw RepositoryGitError(command: arguments[0], status: status)
     }
     return Output(data: data, truncated: truncated)
+  }
+
+  private func spawnGit(_ argv: [Data], environment: [String: String], stdout: Pipe) throws -> pid_t {
+    var actions: posix_spawn_file_actions_t?
+    try checkSpawn(posix_spawn_file_actions_init(&actions))
+    defer { posix_spawn_file_actions_destroy(&actions) }
+    var attributes: posix_spawnattr_t?
+    try checkSpawn(posix_spawnattr_init(&attributes))
+    defer { posix_spawnattr_destroy(&attributes) }
+    // A concurrent Git command must not inherit another command's pipe.
+    try checkSpawn(posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT)))
+
+    let reader = stdout.fileHandleForReading.fileDescriptor
+    let writer = stdout.fileHandleForWriting.fileDescriptor
+    try checkSpawn(posix_spawn_file_actions_adddup2(&actions, writer, STDOUT_FILENO))
+    for descriptor in [reader, writer] where descriptor != STDOUT_FILENO {
+      try checkSpawn(posix_spawn_file_actions_addclose(&actions, descriptor))
+    }
+    try checkSpawn(posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0))
+    try checkSpawn(posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0))
+
+    // Git tree paths are byte strings. Passing them directly to exec preserves
+    // distinct normalization forms and paths that are not valid UTF-8.
+    var arguments = cStrings(argv)
+    var variables = cStrings(environment.map { name, value in Data("\(name)=\(value)".utf8) })
+    defer {
+      arguments.forEach { $0?.deallocate() }
+      variables.forEach { $0?.deallocate() }
+    }
+    var pid: pid_t = 0
+    try checkSpawn(posix_spawn(&pid, "/usr/bin/git", &actions, &attributes, &arguments, &variables))
+    return pid
+  }
+
+  private func cStrings(_ words: [Data]) -> [UnsafeMutablePointer<CChar>?] {
+    words.map { word in
+      let buffer = UnsafeMutablePointer<CChar>.allocate(capacity: word.count + 1)
+      _ = word.copyBytes(to: UnsafeMutableRawBufferPointer(start: buffer, count: word.count))
+      buffer[word.count] = 0
+      return buffer
+    } + [nil]
+  }
+
+  private func checkSpawn(_ code: Int32) throws {
+    if code != 0 { throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO) }
+  }
+
+  private func waitForGit(_ pid: pid_t) -> Int32 {
+    var info = siginfo_t()
+    var result: Int32
+    repeat { result = waitid(P_PID, id_t(pid), &info, WEXITED) } while result == -1 && errno == EINTR
+    guard result == 0 else { return -1 }
+    return info.si_code == CLD_EXITED ? info.si_status : 128 + info.si_status
   }
 }
 
@@ -123,10 +182,37 @@ struct RepositoryHistory: Sendable {
   let hasMore: Bool
 }
 
-enum RepositoryDiff: Hashable, Sendable {
+enum RevisionComparison: Hashable, Sendable {
   case commit(String)
-  case worktree(FileChange)
   case branches(base: String, tip: String)
+
+  func arguments(options: [String]) -> [String] {
+    switch self {
+    case .commit(let hash):
+      return ["show", "--no-show-signature", "--format=", "--root", "--diff-merges=first-parent"] + options + [hash, "--"]
+    case .branches(let base, let tip):
+      return ["diff"] + options + ["\(base)...\(tip)", "--"]
+    }
+  }
+}
+
+struct RevisionFile: Hashable, Sendable {
+  let pathBytes: Data
+  let originalPathBytes: Data?
+  let statusLetter: String
+
+  var path: String { displayPath(pathBytes) }
+  var originalPath: String? { originalPathBytes.map(displayPath) }
+
+  private func displayPath(_ bytes: Data) -> String {
+    if let path = String(data: bytes, encoding: .utf8) { return path }
+    return bytes.map { (32..<127).contains($0) ? String(UnicodeScalar($0)) : String(format: "\\x%02X", $0) }.joined()
+  }
+}
+
+enum RepositoryDiff: Hashable, Sendable {
+  case revision(RevisionComparison, RevisionFile)
+  case worktree(FileChange)
 }
 
 struct GitPatch: Sendable {
@@ -166,29 +252,65 @@ extension RepositoryGit {
                              hasMore: (fields.count - 1) / fieldCount > limit)
   }
 
+  private var diffOptions: [String] {
+    ["--no-ext-diff", "--no-textconv", "--no-color", "--ignore-submodules=dirty", "--submodule=short"]
+  }
+
+  func changedFiles(in comparison: RevisionComparison) throws -> [RevisionFile] {
+    let output = try run(comparison.arguments(options: diffOptions + ["--name-status", "-z"]),
+                         limit: 8 * 1024 * 1024)
+    let error = RepositoryGitError(command: comparison.arguments(options: [])[0], status: nil)
+    guard !output.truncated, output.data.isEmpty || output.data.last == 0 else { throw error }
+
+    var fields = output.data.split(separator: 0).makeIterator()
+    var files: [RevisionFile] = []
+    while let status = fields.next() {
+      guard let first = status.first, let firstPath = fields.next() else { throw error }
+      let letter = String(decoding: [first], as: UTF8.self)
+      if letter == "R" || letter == "C" {
+        guard let destination = fields.next() else { throw error }
+        files.append(RevisionFile(pathBytes: Data(destination), originalPathBytes: Data(firstPath), statusLetter: letter))
+      } else {
+        files.append(RevisionFile(pathBytes: Data(firstPath), originalPathBytes: nil, statusLetter: letter))
+      }
+    }
+    return files
+  }
+
   func patch(for diff: RepositoryDiff) throws -> GitPatch {
-    let options = ["--no-ext-diff", "--no-textconv", "--no-color", "--ignore-submodules=dirty", "--submodule=short"]
     let limit = 512 * 1024
     let output: Output
     switch diff {
-    case .commit(let hash):
-      output = try run(["show", "--no-show-signature", "--format=", "--root", "--diff-merges=first-parent"] + options + [hash, "--"],
-                       limit: limit)
-    case .branches(let base, let tip):
-      output = try run(["diff"] + options + ["\(base)...\(tip)", "--"], limit: limit)
+    case .revision(let comparison, let file):
+      let paths = [file.pathBytes] + (file.originalPathBytes.map { [$0] } ?? [])
+      output = try run(comparison.arguments(options: diffOptions + ["--diff-filter=\(file.statusLetter)", "--patch"]),
+                       limit: limit, pathspecs: paths.map(exactPathspec))
     case .worktree(let change):
       let config = try filterOverrides()
       if change.area == .untracked {
         // An untracked embedded repository is reported as a folder, without listing its contents.
         guard !change.path.hasSuffix("/") else { return GitPatch(text: "", truncated: false) }
-        output = try run(["diff", "--no-index"] + options + ["--", "/dev/null", "./" + change.path],
+        output = try run(["diff", "--no-index"] + diffOptions + ["--", "/dev/null", "./" + change.path],
                          config: config, limit: limit, exitCodes: [0, 1])
       } else {
         let areaOptions = change.area == .staged ? ["--cached"] : []
         let paths = [change.path] + (change.originalPath.map { [$0] } ?? [])
-        output = try run(["diff"] + options + areaOptions + ["--"] + paths, config: config, limit: limit)
+        output = try run(["diff"] + diffOptions + areaOptions + ["--"], config: config, limit: limit,
+                         pathspecs: paths.map { exactPathspec(Data($0.utf8)) })
       }
     }
     return GitPatch(text: output.text, truncated: output.truncated)
+  }
+
+  private func exactPathspec(_ path: Data) -> Data {
+    // An initial escape forces Git to use glob matching instead of treating a
+    // literal name as a directory prefix (e.g. a file replaced by a directory).
+    let escaped = "*?[]\\".utf8
+    var pattern = Data(":(top,glob)".utf8)
+    for (index, byte) in path.enumerated() {
+      if index == 0 || escaped.contains(byte) { pattern.append(92) }
+      pattern.append(byte)
+    }
+    return pattern
   }
 }
