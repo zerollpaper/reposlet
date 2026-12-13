@@ -2,7 +2,14 @@
 
 この形式は [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/) に、版の付け方は [Semantic Versioning](https://semver.org/lang/ja/) に従います。版の正本は `VERSION` です。
 
-## 1.0.0 - 2026-12-13
+## [1.0.1] - 2026-12-13
+
+### 修正
+
+- 実行ファイル、アイコン、定期同期ジョブ、設定とログの保存先の名前を Reposlet に統一した。
+- 更新時に除外先、同期スケジュール、ログ、前回の同期結果を引き継ぐ。macOS のフルディスクアクセスとの互換性のため、アプリ識別子は維持する。
+
+## [1.0.0] - 2026-12-13
 
 ### 追加
 
@@ -71,6 +78,8 @@
 - `install.sh`（`--hour`・`--minute` で時刻を指定、`--build-only`）と `uninstall.sh`。
 - キーチェーンのコード署名用の証明書があれば、それで署名する（入れ直してもフルディスクアクセスが外れない）。なければアドホック署名にする。
 
+[1.0.1]: https://github.com/zerollpaper/reposlet/releases/tag/v1.0.1
+[1.0.0]: https://github.com/zerollpaper/reposlet/releases/tag/v1.0.0
 [0.5.0]: https://github.com/zerollpaper/reposlet/releases/tag/v0.5.0
 [0.4.0]: https://github.com/zerollpaper/reposlet/releases/tag/v0.4.0
 [0.3.0]: https://github.com/zerollpaper/reposlet/releases/tag/v0.3.0
