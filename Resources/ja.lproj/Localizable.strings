@@ -105,7 +105,7 @@
 "Branch" = "ブランチ";
 "Branch comparison" = "ブランチ比較";
 "Changes from the common ancestor to the selected branch." = "共通の祖先から、選んだブランチの先端までの差分です。";
-"Clean" = "作業ツリーはクリーン";
+"Clean" = "ワークツリーに変更なし";
 "Commit" = "コミット";
 "Commit history" = "コミット履歴";
 "Compared with locally fetched remote refs." = "取得済みのリモート参照と比較しています。";
@@ -135,7 +135,7 @@
 "Status unavailable" = "状態を読み取れません";
 "Unstaged" = "未ステージ";
 "Untracked" = "未追跡";
-"Working tree" = "作業ツリー";
+"Working tree" = "ワークツリー";
 "Fetched remote branches" = "取得済みのリモートブランチ";
 "Local branches" = "ローカルブランチ";
 "No refs" = "参照なし";
