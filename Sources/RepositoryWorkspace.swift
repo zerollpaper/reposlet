@@ -3,6 +3,7 @@ import SwiftUI
 struct RepositoryWorkspace: View {
   @ObservedObject var model: Model
 
+  @State private var columns: NavigationSplitViewVisibility = .all
   @State private var folders: [RepositoryFolder] = []
   @State private var paths: [String] = []
   @State private var expanded: Set<String> = []
@@ -33,17 +34,28 @@ struct RepositoryWorkspace: View {
   }
 
   var body: some View {
-    HSplitView {
-      sidebar.frame(minWidth: 235, idealWidth: 278, maxWidth: 300)
+    NavigationSplitView(columnVisibility: $columns) {
+      sidebar
+        .toolbar(removing: .sidebarToggle)
+        .navigationSplitViewColumnWidth(min: 235, ideal: 278, max: 312)
+    } detail: {
       VStack(spacing: 0) {
         ZStack {
           Group {
             if let selectedPath {
-              RepositoryDetail(git: RepositoryGit(path: selectedPath), summary: summaries[selectedPath], refresh: refresh)
+              RepositoryDetail(git: RepositoryGit(path: selectedPath), summary: summaries[selectedPath], refresh: refresh, active: maintenancePage == nil)
                 .id(selectedPath)
             } else {
-              ContentUnavailableView(L("Select a repository"), systemImage: "point.3.connected.trianglepath.dotted",
-                                     description: Text(L("Browse folders or search by repository name or path.")))
+              VStack(spacing: 10) {
+                Image(nsImage: NSApplication.shared.applicationIconImage)
+                  .resizable().frame(width: 92, height: 92).accessibilityHidden(true)
+                Text(L("Select a repository")).font(.title2.weight(.semibold))
+                Text(L("Browse folders or search by repository name or path."))
+                  .foregroundStyle(.secondary)
+                if columns == .detailOnly {
+                  Button(L("Toggle Sidebar")) { withAnimation { columns = .all } }
+                }
+              }
             }
           }
           .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -73,8 +85,29 @@ struct RepositoryWorkspace: View {
         }
       }
       .frame(minWidth: 550, maxWidth: .infinity, maxHeight: .infinity)
-      .background(Color(nsColor: .textBackgroundColor))
+      .background {
+        LinearGradient(colors: [Color.accentColor.opacity(0.075), .clear],
+                       startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.38))
+          .background(Color(nsColor: .windowBackgroundColor))
+          .ignoresSafeArea(.container, edges: .top)
+      }
+      .navigationTitle(maintenancePage?.title ?? selectedPath.map { URL(fileURLWithPath: $0).lastPathComponent } ?? L("Repositories"))
+      .navigationSubtitle(maintenancePage == nil ? selectedPath.map(shortPath) ?? "" : L("Finder Tags"))
+      .toolbar {
+        ToolbarItem(placement: .navigation) {
+          Button {
+            withAnimation { columns = columns == .detailOnly ? .all : .detailOnly }
+          } label: { Label(L("Toggle Sidebar"), systemImage: "sidebar.left") }
+          .help(L("Toggle Sidebar"))
+          .keyboardShortcut("s", modifiers: [.command, .control])
+        }
+        ToolbarItem(placement: .primaryAction) {
+          Button { refresh += 1 } label: { Label(L("Refresh repositories"), systemImage: "arrow.clockwise") }
+            .help(L("Refresh repositories"))
+        }
+      }
     }
+    .navigationSplitViewStyle(.balanced)
     .task(id: ScanRequest(excludes: model.excludes, refresh: refresh)) {
       await scan(excludes: model.excludes)
     }
@@ -84,18 +117,14 @@ struct RepositoryWorkspace: View {
     VStack(alignment: .leading, spacing: 0) {
       HStack(spacing: 8) {
         Text(L("Repositories"))
-          .font(.system(size: 15, weight: .semibold))
+          .font(.headline.weight(.semibold)).foregroundStyle(.secondary)
           .accessibilityAddTraits(.isHeader)
         if !paths.isEmpty { Text(paths.count.formatted()).font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
         Spacer()
         if scanning || readingStatuses { ProgressView().controlSize(.small) }
-        Button { refresh += 1 } label: { Image(systemName: "arrow.clockwise") }
-          .buttonStyle(.borderless)
-          .help(L("Refresh repositories"))
-          .accessibilityLabel(L("Refresh repositories"))
       }
       .padding(.horizontal, 15)
-      .padding(.top, 14)
+      .padding(.top, 8)
       .padding(.bottom, 10)
 
       searchField
@@ -115,14 +144,13 @@ struct RepositoryWorkspace: View {
 
       Text(L("Compared with locally fetched remote refs."))
         .foregroundStyle(.secondary)
-        .font(.caption2)
+        .font(.caption)
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
 
       Divider().padding(.horizontal, 12)
       finderNavigation
     }
-    .background(Color(nsColor: .windowBackgroundColor))
     .id(model.language)
   }
 
@@ -142,8 +170,8 @@ struct RepositoryWorkspace: View {
     .font(.callout)
     .padding(.horizontal, 9)
     .padding(.vertical, 7)
-    .background(Color(nsColor: .textBackgroundColor).opacity(0.7), in: RoundedRectangle(cornerRadius: 6))
-    .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(.quaternary) }
+    .background(Color.primary.opacity(0.055), in: Capsule())
+    .overlay { Capsule().strokeBorder(.quaternary) }
   }
 
   @ViewBuilder private var repositoryList: some View {
@@ -190,7 +218,7 @@ struct RepositoryWorkspace: View {
       }
       .listStyle(.sidebar)
       .scrollContentBackground(.hidden)
-      .environment(\.defaultMinListRowHeight, 27)
+      .environment(\.defaultMinListRowHeight, 30)
     }
   }
 
@@ -279,7 +307,7 @@ struct RepositoryWorkspace: View {
           .padding(.horizontal, 8)
           .padding(.vertical, 5)
           .contentShape(Rectangle())
-          .background(selected ? Color.accentColor.opacity(0.15) : .clear, in: RoundedRectangle(cornerRadius: 5))
+          .background(selected ? Color.accentColor.opacity(0.15) : .clear, in: Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -341,19 +369,9 @@ private struct FinderWorkspace: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      VStack(alignment: .leading, spacing: 8) {
-        HStack {
-          Label(page.title, systemImage: page.symbol)
-            .font(.title2.weight(.semibold))
-            .accessibilityAddTraits(.isHeader)
-          Spacer()
-          if page == .results { syncActions }
-        }
-        if page == .results { schedule }
+      if page == .results {
+        schedule.padding(.horizontal, 20).frame(height: 28)
       }
-      .padding(20)
-      .background(.bar)
-      Divider()
 
       Group {
         switch page {
@@ -361,25 +379,33 @@ private struct FinderWorkspace: View {
         case .tagged: TaggedTab(model: model)
         }
       }
-      .padding(18)
+      .padding(16)
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+      .viewerPane()
+      .padding(12)
+    }
+    .toolbar {
+      if page == .results {
+        ToolbarItemGroup(placement: .primaryAction) {
+          Button { model.openFullLog() } label: { Label(L("Open Full Log"), systemImage: "doc.text.magnifyingglass") }
+            .help(L("Open Full Log"))
+          syncButton
+        }
+      }
     }
   }
 
-  private var syncActions: some View {
-    HStack(spacing: 8) {
-      Button(L("Open Full Log")) { model.openFullLog() }
-      Button { model.syncNow() } label: {
-        if model.syncing {
-          HStack(spacing: 6) { ProgressView().controlSize(.small); Text(L("Syncing…")) }
-        } else {
-          Label(L("Sync Now"), systemImage: "arrow.triangle.2.circlepath")
-        }
+  private var syncButton: some View {
+    Button { model.syncNow() } label: {
+      if model.syncing {
+        HStack(spacing: 6) { ProgressView().controlSize(.small); Text(L("Syncing…")) }
+      } else {
+        Label(L("Sync Now"), systemImage: "arrow.triangle.2.circlepath")
       }
-      .buttonStyle(.borderedProminent)
-      .keyboardShortcut(searchFocused ? nil : .defaultAction)
-      .disabled(model.syncing || model.busy)
     }
+    .labelStyle(.titleAndIcon)
+    .keyboardShortcut(searchFocused ? nil : .defaultAction)
+    .disabled(model.syncing || model.busy)
   }
 
   private var schedule: some View {

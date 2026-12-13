@@ -5,16 +5,24 @@ struct CommitGraph: View {
   @Binding var selection: String?
   let onSelect: () -> Void
 
-  private let rowHeight: CGFloat = 32
+  private let rowHeight: CGFloat = 34
   private let horizontalInset: CGFloat = 14
   private let hashWidth: CGFloat = 68
   private let dateWidth: CGFloat = 90
 
   var body: some View {
+    GeometryReader { pane in
+      graph(availableWidth: pane.size.width)
+    }
+  }
+
+  private func graph(availableWidth: CGFloat) -> some View {
     let laneCount = CGFloat(history.lanes.map(\.width).max() ?? 1)
     let laneSpacing = min(13, 150 / laneCount)
     let width = max(38, laneCount * laneSpacing + 12)
-    VStack(spacing: 0) {
+    // Keep room for the subject even when several long refs point at one commit.
+    let compactRefs = availableWidth - width < 740
+    return VStack(spacing: 0) {
       HStack(spacing: 9) {
         Text(L("Graph")).frame(width: width, alignment: .leading)
         Text(L("Message"))
@@ -25,8 +33,8 @@ struct CommitGraph: View {
       .font(.caption.weight(.medium))
       .foregroundStyle(.secondary)
       .padding(.horizontal, horizontalInset + 8)
-      .frame(height: 25)
-      .background(Color(nsColor: .windowBackgroundColor).opacity(0.55))
+      .frame(height: 27)
+      .background(.primary.opacity(0.035))
       Divider()
 
       List(selection: Binding(get: { selection }, set: { value in
@@ -43,7 +51,7 @@ struct CommitGraph: View {
             Text(node.commit.subject.isEmpty ? L("(No subject)") : node.commit.subject)
               .font(.callout.weight(selection == node.id ? .medium : .regular)).lineLimit(1).layoutPriority(1)
             Spacer(minLength: 0)
-            references(node.commit.refs)
+            references(node.commit.refs, compact: compactRefs)
             Text(node.commit.shortHash)
               .font(.caption.monospaced()).foregroundStyle(.secondary)
               .frame(width: hashWidth, alignment: .leading)
@@ -55,7 +63,6 @@ struct CommitGraph: View {
           .contentShape(Rectangle())
           .listRowInsets(EdgeInsets(top: 0, leading: horizontalInset, bottom: 0, trailing: horizontalInset))
           .listRowSeparator(.hidden)
-          .listRowBackground(index.isMultiple(of: 2) ? Color.clear : Color(nsColor: .windowBackgroundColor).opacity(0.3))
           .tag(node.id)
           .help("\(node.commit.subject)\n\(node.commit.author) · \(displayDate(node.commit.date))")
         }
@@ -65,18 +72,19 @@ struct CommitGraph: View {
     }
   }
 
-  private func references(_ refs: [String]) -> some View {
-    HStack(spacing: 4) {
-      ForEach(Array(refs.prefix(2).enumerated()), id: \.offset) { _, ref in
-        Text(ref)
+  private func references(_ refs: [String], compact: Bool) -> some View {
+    let limit = compact ? 1 : 2
+    return HStack(spacing: 4) {
+      ForEach(Array(refs.prefix(limit).enumerated()), id: \.offset) { _, ref in
+        Text(compact && ref.hasPrefix("HEAD -> ") ? "HEAD" : ref)
           .lineLimit(1).truncationMode(.middle)
-          .frame(maxWidth: 128).fixedSize(horizontal: true, vertical: false)
+          .frame(maxWidth: compact ? 76 : 128).fixedSize(horizontal: true, vertical: false)
           .padding(.horizontal, 5).padding(.vertical, 2)
           .foregroundStyle(ref.hasPrefix("HEAD") ? Color.accentColor : .secondary)
           .background(Color.accentColor.opacity(ref.hasPrefix("HEAD") ? 0.16 : 0.08),
-                      in: RoundedRectangle(cornerRadius: 4))
+                      in: Capsule())
       }
-      if refs.count > 2 { Text("+\(refs.count - 2)").foregroundStyle(.secondary) }
+      if refs.count > limit { Text("+\(refs.count - limit)").fixedSize().foregroundStyle(.secondary) }
     }
     .font(.caption2.weight(.medium))
     .help(refs.joined(separator: ", "))
@@ -141,7 +149,7 @@ struct PatchView: NSViewRepresentable {
   func updateNSView(_ scrollView: NSScrollView, context: Context) {
     guard let editor = scrollView.documentView as? NSTextView, editor.string != text else { return }
     let attributes: [NSAttributedString.Key: Any] = [
-      .font: NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular),
+      .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular),
       .foregroundColor: NSColor.labelColor
     ]
     let patch = NSMutableAttributedString(string: text, attributes: attributes)
@@ -156,7 +164,7 @@ struct PatchView: NSViewRepresentable {
         insideHunk = false
         color = .labelColor
         background = NSColor.quaternaryLabelColor.withAlphaComponent(0.12)
-        patch.addAttribute(.font, value: NSFont.monospacedSystemFont(ofSize: 11.5, weight: .semibold), range: range)
+        patch.addAttribute(.font, value: NSFont.monospacedSystemFont(ofSize: 12, weight: .semibold), range: range)
       } else if line.hasPrefix("@@") {
         insideHunk = true
         color = .systemBlue

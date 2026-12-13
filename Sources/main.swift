@@ -828,6 +828,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
       let panel = NSWindow(contentViewController: NSHostingController(rootView: view))
       panel.styleMask = [.titled, .closable]
       panel.title = L("Settings")
+      panel.titlebarAppearsTransparent = true
+      panel.titlebarSeparatorStyle = .none
       panel.isReleasedWhenClosed = false
       panel.delegate = self
       if let content = panel.contentView { panel.setContentSize(content.fittingSize) }
@@ -857,8 +859,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     let window = NSWindow(contentViewController: NSHostingController(rootView: RepositoryWorkspace(model: model)))
     window.isReleasedWhenClosed = false
-    window.title = "Git Tag Sync"
-    window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+    window.title = L("Repositories")
+    window.titlebarAppearsTransparent = true
+    window.toolbarStyle = .unified
+    window.titlebarSeparatorStyle = .none
+    window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
     window.contentMinSize = NSSize(width: 880, height: 620)
     let screen = window.screen?.visibleFrame.size ?? NSSize(width: 1240, height: 860)
     window.setContentSize(NSSize(width: min(1180, screen.width - 40), height: min(800, screen.height - 40)))

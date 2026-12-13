@@ -4,6 +4,7 @@ struct RepositoryDetail: View {
   let git: RepositoryGit
   let summary: SummaryResult?
   let refresh: Int
+  let active: Bool
 
   @State private var branchID: String?
   @State private var selectedCommitID: String?
@@ -40,8 +41,18 @@ struct RepositoryDetail: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       header
-      Divider()
-      HistoryDiffSplit(history: historyPane, diff: diffPane)
+      HistoryDiffSplit(history: historyPane.viewerPane(), diff: diffPane.viewerPane())
+    }
+    .padding(.horizontal, 12)
+    .padding(.bottom, 12)
+    .toolbar {
+      if active {
+        ToolbarItemGroup(placement: .primaryAction) {
+          remoteControls
+          Button { revealInFinder(git.path) } label: { Label(L("Show in Finder"), systemImage: "folder") }
+            .help(L("Show in Finder") + " · " + shortPath(git.path))
+        }
+      }
     }
     .task(id: HistoryRequest(branch: branch, limit: limit, refresh: refresh)) {
       await loadHistory()
@@ -72,46 +83,20 @@ struct RepositoryDetail: View {
   }
 
   private var header: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      HStack(spacing: 12) {
-        Image(systemName: "point.3.connected.trianglepath.dotted")
-          .font(.system(size: 20, weight: .medium))
+    HStack(spacing: 10) {
+      if let head = details?.status.branch {
+        Label(head == "(detached)" ? L("Detached HEAD") : head, systemImage: "point.bottomleft.forward.to.point.topright.scurvepath")
+          .font(.callout.weight(.semibold))
           .foregroundStyle(.tint)
-          .frame(width: 40, height: 40)
-          .background(Color.accentColor.opacity(0.13), in: RoundedRectangle(cornerRadius: 9))
-          .accessibilityHidden(true)
-
-        VStack(alignment: .leading, spacing: 3) {
-          Text(URL(fileURLWithPath: git.path).lastPathComponent)
-            .font(.title2.weight(.semibold)).lineLimit(1).accessibilityAddTraits(.isHeader)
-          Text(shortPath(git.path)).font(.caption).foregroundStyle(.secondary)
-            .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
-        }
-
-        Spacer()
-
-        remoteControls
-        Button { revealInFinder(git.path) } label: { Image(systemName: "folder") }
-          .help(L("Show in Finder"))
-          .accessibilityLabel(L("Show in Finder"))
+          .lineLimit(1)
+          .truncationMode(.middle)
+          .help(L("Checked-out branch") + " · " + head)
       }
-
-      HStack(spacing: 10) {
-        if let head = details?.status.branch {
-          Label(head == "(detached)" ? L("Detached HEAD") : head, systemImage: "point.bottomleft.forward.to.point.topright.scurvepath")
-            .font(.caption.weight(.medium))
-            .foregroundStyle(.tint)
-            .lineLimit(1)
-            .help(L("Checked-out branch"))
-          Divider().frame(height: 13)
-        }
-        RepositoryStatusBadges(summary: summary)
-      }
+      Spacer(minLength: 4)
+      RepositoryStatusBadges(summary: summary)
     }
-    .padding(.horizontal, 18)
-    .padding(.vertical, 13)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .background(.bar)
+    .padding(.horizontal, 8)
+    .frame(height: 38)
   }
 
   @ViewBuilder private var remoteControls: some View {
@@ -119,7 +104,9 @@ struct RepositoryDetail: View {
       Link(destination: link.url) {
         Label(link.name, systemImage: "arrow.up.right")
           .lineLimit(1)
+          .frame(maxWidth: 140)
       }
+      .labelStyle(.titleAndIcon)
       .help(link.url.absoluteString)
       .accessibilityLabel(L("Open %@ in Browser", link.name))
     } else if !remoteLinks.isEmpty {
@@ -164,12 +151,13 @@ struct RepositoryDetail: View {
           branchOptions(branches)
         }
         .labelsHidden()
-        .frame(idealWidth: 180, maxWidth: 240)
+        .pickerStyle(.menu)
+        .buttonStyle(.borderless)
+        .frame(maxWidth: 215, alignment: .trailing)
       }
       .controlSize(.small)
       .padding(.horizontal, 14)
-      .frame(height: 37)
-      Divider()
+      .frame(height: 44)
       if let historyError {
         ContentUnavailableView(L("History unavailable"), systemImage: "exclamationmark.circle",
                                description: Text(historyError))
@@ -186,12 +174,11 @@ struct RepositoryDetail: View {
   private var diffPane: some View {
     VStack(alignment: .leading, spacing: 0) {
       diffToolbar
-      Divider()
       diffContext
         .padding(.horizontal, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(height: 38)
-        .background(Color(nsColor: .windowBackgroundColor).opacity(0.55))
+        .background(.primary.opacity(0.035))
       Divider()
       GeometryReader { pane in
         diffContent.frame(width: pane.size.width, height: pane.size.height)
@@ -205,18 +192,13 @@ struct RepositoryDetail: View {
       Label(L("Diff"), systemImage: "plus.forwardslash.minus").font(.headline)
         .accessibilityAddTraits(.isHeader)
       Spacer()
-      Picker(L("Diff"), selection: $mode) {
-        Text(L("Commit")).tag(DiffMode.commit)
-        Text(L("Working tree")).tag(DiffMode.worktree)
-        Text(L("Branch comparison")).tag(DiffMode.comparison)
-      }
-      .pickerStyle(.segmented)
-      .labelsHidden()
+      ViewerPicker(title: L("Diff"), selection: $mode, items: [
+        (.commit, L("Commit")), (.worktree, L("Working tree")), (.comparison, L("Branch comparison"))
+      ])
       .fixedSize()
     }
     .padding(.horizontal, 14)
-    .frame(height: 38)
-    .background(.bar)
+    .frame(height: 50)
   }
 
   @ViewBuilder private var diffContext: some View {
@@ -366,7 +348,7 @@ private struct HistoryDiffSplit<History: View, Diff: View>: View {
   @State private var historyFraction = 0.43
   @State private var hoveringDivider = false
 
-  private let dividerHeight: CGFloat = 6
+  private let dividerHeight: CGFloat = 12
 
   var body: some View {
     GeometryReader { geometry in
@@ -376,9 +358,9 @@ private struct HistoryDiffSplit<History: View, Diff: View>: View {
       VStack(spacing: 0) {
         history.frame(height: upperHeight)
         Rectangle()
-          .fill(hoveringDivider ? Color.accentColor.opacity(0.25) : Color(nsColor: .windowBackgroundColor))
+          .fill(Color.clear)
           .frame(height: dividerHeight)
-          .overlay { Divider() }
+          .overlay { Capsule().fill(hoveringDivider ? Color.accentColor : Color.secondary.opacity(0.35)).frame(width: 34, height: 3) }
           .contentShape(Rectangle())
           .onHover { hovering in
             hoveringDivider = hovering

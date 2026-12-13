@@ -132,8 +132,10 @@ struct FileDiffBrowser: View {
               .frame(height: pane.size.height, alignment: .topLeading)
               .frame(minWidth: 150, idealWidth: 215, maxWidth: 260)
             VStack(alignment: .leading, spacing: 0) {
-              fileHeader(selectedFile)
-              Divider()
+              if let selectedFile {
+                fileHeader(selectedFile)
+                Divider()
+              }
               VStack(spacing: 0) { patchContent(request) }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -150,19 +152,17 @@ struct FileDiffBrowser: View {
     }
   }
 
-  private func fileHeader(_ selectedFile: Entry?) -> some View {
+  private func fileHeader(_ selectedFile: Entry) -> some View {
     HStack(spacing: 7) {
-      if let selectedFile {
-        Image(systemName: "doc.text").foregroundStyle(.secondary).accessibilityHidden(true)
-        Text(selectedFile.fullPath)
-          .font(.caption.monospaced()).lineLimit(1).truncationMode(.middle)
-          .help(selectedFile.fullPath)
-      }
+      Image(systemName: "doc.text").foregroundStyle(.secondary).accessibilityHidden(true)
+      Text(selectedFile.fullPath)
+        .font(.caption.monospaced()).lineLimit(1).truncationMode(.middle)
+        .help(selectedFile.fullPath)
       Spacer(minLength: 0)
     }
     .padding(.horizontal, 12)
     .frame(height: 30)
-    .background(Color(nsColor: .windowBackgroundColor).opacity(0.55))
+    .background(.primary.opacity(0.035))
   }
 
   private func fileList(_ files: [Entry]) -> some View {
@@ -191,7 +191,7 @@ struct FileDiffBrowser: View {
       .accessibilityLabel(L("Changed files"))
       .scrollContentBackground(.hidden)
     }
-    .background(Color(nsColor: .windowBackgroundColor))
+    .background(.primary.opacity(0.025))
   }
 
   private func fileTree(_ files: [Entry], area: ChangeArea? = nil) -> some View {
@@ -244,7 +244,7 @@ struct FileDiffBrowser: View {
         .foregroundStyle(color)
         .padding(.horizontal, 3)
         .frame(minWidth: 18)
-        .background(color.opacity(0.11), in: RoundedRectangle(cornerRadius: 3))
+        .background(color.opacity(0.11), in: RoundedRectangle(cornerRadius: 6))
         .accessibilityLabel(label)
       Text(name).font(.callout).lineLimit(1).truncationMode(.middle)
     }

@@ -65,6 +65,8 @@ The legacy `-certpbe`/`-keypbe`/`-macalg` options are needed because the keychai
 
 The sidebar opens to your repositories. Expand a folder or search by name or path. Selecting a repository opens the commit graph and diff panes on the right. Click a remote name in the repository header to open its project page in your browser. The branch menu above the graph filters the history. The sidebar uses the same discovery and exclusions as tag sync and flags working-tree changes, local-only commits, and repositories without a remote or fetched refs.
 
+The toolbar shows the selected repository’s name and path. Toggle the sidebar with the button on the left of the toolbar. Drag the handle between history and diffs to resize them.
+
 The **Finder Tags** section of the sidebar opens the tag management pages:
 
 - **Last Run**: status, time, counts (unchanged, tagged, untagged), the folders that changed, warnings and the log of that run. If some folders could not be read, it points you to Full Disk Access.

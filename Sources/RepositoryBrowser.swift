@@ -81,7 +81,7 @@ struct RepositoryStatusBadges: View {
     .foregroundStyle(color)
     .padding(.horizontal, compact ? 0 : 6)
     .padding(.vertical, compact ? 0 : 3)
-    .background(color.opacity(compact ? 0 : 0.1), in: RoundedRectangle(cornerRadius: 4))
+    .background(color.opacity(compact ? 0 : 0.1), in: Capsule())
     .help(label)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(label)

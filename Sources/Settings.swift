@@ -10,16 +10,11 @@ struct SettingsView: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      Picker(L("Settings"), selection: $model.settingsPage) {
-        Text(L("General")).tag(SettingsPage.general)
-        Text(L("Search & Exclusions")).tag(SettingsPage.exclusions)
-        Text(L("Finder Tag Sync")).tag(SettingsPage.sync)
-      }
-      .pickerStyle(.segmented)
-      .labelsHidden()
-      .padding(16)
-      .background(.bar)
-      Divider()
+      ViewerPicker(title: L("Settings"), selection: $model.settingsPage, items: [
+        (.general, L("General")), (.exclusions, L("Search & Exclusions")), (.sync, L("Finder Tag Sync"))
+      ])
+      .fixedSize()
+      .padding(.vertical, 12)
 
       Group {
         switch model.settingsPage {
@@ -143,10 +138,11 @@ private struct ScheduleSettings: View {
       if draft.mode != .off {
         Label(draft.summary, systemImage: "clock").font(.callout).foregroundStyle(.secondary)
       }
-      Toggle(L("Also sync at login"), isOn: $draft.runAtLoad)
+      Toggle(L("Also sync at login"), isOn: $draft.runAtLoad).toggleStyle(.switch)
       Text(L("If the Mac is asleep at a scheduled time, it syncs when the Mac wakes up. If you turn on “Also sync at login” and save, it also syncs right away."))
         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
 
+      Spacer(minLength: 0)
       HStack {
         Spacer()
         Button(L("Revert")) { draft = model.settings }
