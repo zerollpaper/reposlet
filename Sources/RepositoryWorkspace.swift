@@ -11,7 +11,8 @@ struct RepositoryWorkspace: View {
   @State private var selectedPath: String?
   @State private var maintenancePage: FinderPage?
   @State private var query = ""
-  @State private var statusFilter = RepositoryStatusFilter.all
+  @State private var statusFilters: Set<RepositoryStatusFilter> = []
+  @State private var showFilterOptions = false
   @State private var collapsedFilteredFolders: Set<String> = []
   @State private var resultCursor = SearchResultCursor<String>()
   @FocusState private var searchFocused: Bool
@@ -195,38 +196,58 @@ struct RepositoryWorkspace: View {
     .id(model.language)
   }
 
-  private var isFiltering: Bool { statusFilter != .all }
+  private var isFiltering: Bool { !statusFilters.isEmpty }
 
   private func filterTitle(_ filter: RepositoryStatusFilter) -> String {
     switch filter {
-    case .all: L("All repositories")
-    case .changesOrLocalCommits: L("Changes or local-only commits")
-    case .uncommittedChanges: L("With uncommitted changes")
-    case .localOnlyCommits: L("With local-only commits")
+    case .uncommittedChanges: L("Uncommitted")
+    case .localOnlyCommits: L("Local-only")
     }
   }
 
-  private var filterMenu: some View {
-    Menu {
-      Picker(L("Filter repositories"), selection: $statusFilter) {
-        ForEach(RepositoryStatusFilter.allCases, id: \.self) { option in
-          Text(filterTitle(option)).tag(option)
-        }
+  private var selectedFilterTitle: String {
+    if !isFiltering { return L("All repositories") }
+    return RepositoryStatusFilter.allCases.filter { statusFilters.contains($0) }
+      .map(filterTitle).joined(separator: " · ")
+  }
+
+  private func filterSelection(for option: RepositoryStatusFilter) -> Binding<Bool> {
+    Binding(
+      get: { statusFilters.contains(option) },
+      set: { selected in
+        if selected { statusFilters.insert(option) }
+        else { statusFilters.remove(option) }
       }
-      .pickerStyle(.inline)
-    } label: {
+    )
+  }
+
+  private var filterMenu: some View {
+    Button { showFilterOptions.toggle() } label: {
       Label(L("Filter repositories"), systemImage: isFiltering
             ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
         .labelStyle(.iconOnly)
         .foregroundStyle(isFiltering ? Color.accentColor : .secondary)
         .frame(width: 24, height: 24)
     }
-    .menuStyle(.borderlessButton)
-    .menuIndicator(.hidden)
-    .fixedSize()
-    .help(filterTitle(statusFilter))
-    .accessibilityValue(filterTitle(statusFilter))
-    .onChange(of: statusFilter) {
+    .buttonStyle(.borderless)
+    .help(selectedFilterTitle)
+    .accessibilityValue(selectedFilterTitle)
+    .popover(isPresented: $showFilterOptions, arrowEdge: .top) {
+      VStack(alignment: .leading, spacing: 9) {
+        Toggle(L("All repositories"), isOn: Binding(
+          get: { !isFiltering },
+          set: { _ in statusFilters.removeAll() }
+        ))
+        Divider()
+        ForEach(RepositoryStatusFilter.allCases, id: \.self) { option in
+          Toggle(filterTitle(option), isOn: filterSelection(for: option))
+        }
+      }
+      .toggleStyle(.checkbox)
+      .frame(minWidth: 138, alignment: .leading)
+      .padding(12)
+    }
+    .onChange(of: statusFilters) {
       resultCursor.reset()
       collapsedFilteredFolders.removeAll()
     }
@@ -234,8 +255,8 @@ struct RepositoryWorkspace: View {
 
   private var activeFilter: some View {
     HStack(spacing: 6) {
-      Text(filterTitle(statusFilter)).lineLimit(1).foregroundStyle(.tint)
-      Button { statusFilter = .all } label: { Image(systemName: "xmark.circle.fill") }
+      Text(selectedFilterTitle).lineLimit(1).foregroundStyle(.tint)
+      Button { statusFilters.removeAll() } label: { Image(systemName: "xmark.circle.fill") }
         .buttonStyle(.borderless)
         .accessibilityLabel(L("Clear repository filter"))
       Spacer(minLength: 0)
@@ -274,7 +295,7 @@ struct RepositoryWorkspace: View {
     return paths.filter { path in
       guard term.isEmpty || path.localizedStandardContains(term) || shortPath(path).localizedStandardContains(term)
       else { return false }
-      return statusFilter.includes(summaries[path].flatMap { try? $0.get() })
+      return RepositoryStatusFilter.includes(summaries[path].flatMap { try? $0.get() }, matchingAny: statusFilters)
     }
   }
 
