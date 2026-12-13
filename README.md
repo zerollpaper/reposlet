@@ -24,12 +24,12 @@ zsh install.sh --hour 9 --minute 30  # or every day at the time you choose
 `install.sh`:
 
 1. builds `~/Applications/Reposlet.app`,
-2. (re)creates the launchd job `local.git-tag-sync` (`~/Library/LaunchAgents/local.git-tag-sync.plist`),
+2. (re)creates the launchd job `local.reposlet` (`~/Library/LaunchAgents/local.reposlet.plist`),
 3. moves `excludes.txt` from this folder to the app's data folder if you used version 0.3.0 or earlier.
 
 Open System Settings → Privacy & Security → **Full Disk Access** and add `~/Applications/Reposlet.app` to include protected folders such as Documents and Desktop in discovery.
 
-If you already use Git Tag Sync, run the same `zsh install.sh` to upgrade. It replaces the old app with Reposlet and retains the exclusions, sync schedule, log, and last sync result. The bundle identifier and launchd job label stay `local.git-tag-sync`.
+If you already use Git Tag Sync, run the same `zsh install.sh` to upgrade. The installer replaces the old launchd job, keeps the sync schedule, and moves the exclusions, log, and last sync result to the Reposlet paths below. If a destination already contains a file, both copies are kept. The app keeps the `local.git-tag-sync` bundle identifier for macOS permissions.
 
 If you already have a clone, run `git remote set-url origin https://github.com/zerollpaper/reposlet.git` from that folder to use the new repository address.
 
@@ -43,7 +43,7 @@ A shell script started directly by launchd has nothing to grant Full Disk Access
 
 macOS records Full Disk Access against the app's code signature.
 
-- **If your keychain has a code signing certificate** (named "Local Code Signing" by default; set `GIT_TAG_SYNC_SIGN_ID` to use another), the app is signed with it. macOS then identifies the app by its identifier and certificate, so the permission survives reinstalls.
+- **If your keychain has a code signing certificate** (named "Local Code Signing" by default; set `REPOSLET_SIGN_ID` to use another), the app is signed with it. macOS then identifies the app by its identifier and certificate, so the permission survives reinstalls.
 - **Otherwise the app is signed ad hoc.** macOS then identifies it by a hash of its contents, so after every reinstall you have to remove the app from the Full Disk Access list with "−" and add it again with "+" (an entry that is still switched on belongs to the old signature).
 
 To create a self-signed certificate (valid for 10 years):
@@ -102,13 +102,13 @@ You can also turn on **Also sync at login**. If the Mac was asleep at a schedule
 
 ### Excluded folders
 
-They are saved in `~/Library/Application Support/Git Tag Sync/excludes.txt` (created from `excludes.example.txt` the first time). One folder per line (`~` is allowed); blank lines and lines starting with `#` are ignored. You can also edit the file by hand; tags inside a folder you add by hand are not removed, so add it in the app if you want that.
+They are saved in `~/Library/Application Support/Reposlet/excludes.txt` (created from `excludes.example.txt` the first time). One folder per line (`~` is allowed); blank lines and lines starting with `#` are ignored. You can also edit the file by hand; tags inside a folder you add by hand are not removed, so add it in the app if you want that.
 
 `~/Library` contains a very large number of folders and takes most of the search time. Keep it excluded unless you keep repositories there.
 
 ### Log
 
-Each sync is appended to `~/Library/Logs/git-tag-sync.log`: a start line, the folders that were tagged (`ADD`) or untagged (`REMOVE`), warnings, a `SUMMARY` line and a finish line with the exit code. The last result is also saved to `~/Library/Application Support/Git Tag Sync/last-run.json`, which the app shows.
+Each sync is appended to `~/Library/Logs/reposlet.log`: a start line, the folders that were tagged (`ADD`) or untagged (`REMOVE`), warnings, a `SUMMARY` line and a finish line with the exit code. The last result is also saved to `~/Library/Application Support/Reposlet/last-run.json`, which the app shows.
 
 ### Language
 
@@ -132,8 +132,8 @@ This removes the launchd job, the app and the saved result. It keeps the exclude
 | `excludes.example.txt` | The default excluded folders, bundled into the app |
 | `install.sh` / `uninstall.sh` | Install and uninstall |
 | `VERSION` / `CHANGELOG.md` | The version (shown in the app) and the changes |
-| `GitTagSync.icon` | The icon (Icon Composer format), with dark, clear and tinted variants |
-| `Resources/` | The compiled icon (run `tools/build-icon.sh`, which needs Xcode, after editing `GitTagSync.icon`) and the translations (`*.lproj/Localizable.strings`; English is the source, so `en.lproj` is empty). Run `tools/check-strings.py` to find missing translations |
+| `Reposlet.icon` | The icon (Icon Composer format), with dark, clear and tinted variants |
+| `Resources/` | The compiled icon (run `tools/build-icon.sh`, which needs Xcode, after editing `Reposlet.icon`) and the translations (`*.lproj/Localizable.strings`; English is the source, so `en.lproj` is empty). Run `tools/check-strings.py` to find missing translations |
 
 ## Checks
 

@@ -1,16 +1,16 @@
 #!/bin/zsh
 # Reposlet を入れる・入れ直す。
 #   1. アプリ「Reposlet」を作り、~/Applications に入れる。
-#   2. launchd のジョブ local.git-tag-sync を作り直し、決まった時刻にアプリに同期させる。
+#   2. launchd のジョブ local.reposlet を作り直し、決まった時刻にアプリに同期させる。
 #   3. 0.3.0 以前の除外先の一覧（このフォルダの excludes.txt）があれば、アプリのデータの置き場
-#      （~/Library/Application Support/Git Tag Sync/excludes.txt）へ移す。なければアプリが初回に例から作る。
+#      （~/Library/Application Support/Reposlet/excludes.txt）へ移す。なければアプリが初回に例から作る。
 #
 # 使い方: zsh install.sh [--hour 時] [--minute 分]
 #         zsh install.sh --build-only 出力先フォルダ   # アプリを作るだけ（入れない・登録しない）
 # 時刻を指定すると「毎日その時刻」になる。指定しなければ、前の設定（アプリの「変更…」で決めた間隔や、
 # ログインしたときの実行も含む）を引き継ぐ。初回は毎日 10:00。
 #
-# 署名：キーチェーンにコード署名用の証明書（既定は「Local Code Signing」。GIT_TAG_SYNC_SIGN_ID で変えられる）が
+# 署名：キーチェーンにコード署名用の証明書（既定は「Local Code Signing」。REPOSLET_SIGN_ID で変えられる）が
 # あればそれで署名する。macOS はアプリを「識別子＋証明書」で見分けるので、入れ直してもフルディスクアクセスが外れない。
 # なければアドホック署名にする。その場合は入れ直すたびにフルディスクアクセスを付け直す必要がある（README を参照）。
 set -euo pipefail
@@ -22,16 +22,9 @@ if [[ "$_lang" == ja* ]]; then JA=1; else JA=0; fi
 t() { if (( JA )); then print -r -- "$1"; else print -r -- "$2"; fi; }
 
 HERE="${0:A:h}"
+source "$HERE/tools/installed-app.sh"
 NAME="Reposlet"
-EXE="GitTagSync"
-LABEL="local.git-tag-sync"
-APP="$HOME/Applications/$NAME.app"
-LEGACY_APP="$HOME/Applications/Git Tag Sync.app"
-PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
-LOG="$HOME/Library/Logs/git-tag-sync.log"
-SUPPORT="$HOME/Library/Application Support/Git Tag Sync"
-DOMAIN="gui/$(id -u)"
-SIGN_ID="${GIT_TAG_SYNC_SIGN_ID:-Local Code Signing}"
+SIGN_ID="${REPOSLET_SIGN_ID:-${GIT_TAG_SYNC_SIGN_ID:-Local Code Signing}}"
 VERSION="$(<"$HERE/VERSION")"
 
 HOUR="" MINUTE="" BUILD_ONLY=""
@@ -62,12 +55,14 @@ done
 # 時刻の指定がなければ、前の設定を引き継ぐ（plist を作り直す前に控えておく）。
 # OLD_SCHEDULE は StartCalendarInterval の中身（XML）。空なら「自動では同期しない」。
 KEEP_SCHEDULE=0 OLD_SCHEDULE="" RUN_AT_LOAD="false"
-if [[ -f "$PLIST" ]]; then
+SCHEDULE_PLIST="$PLIST"
+[[ -f "$PLIST" ]] || SCHEDULE_PLIST="$LEGACY_PLIST"
+if [[ -f "$SCHEDULE_PLIST" ]]; then
   if [[ -z "$HOUR$MINUTE" ]]; then
     KEEP_SCHEDULE=1
-    OLD_SCHEDULE=$(plutil -extract StartCalendarInterval xml1 -o - "$PLIST" 2>/dev/null | sed '1,3d;$d' || true)
+    OLD_SCHEDULE=$(plutil -extract StartCalendarInterval xml1 -o - "$SCHEDULE_PLIST" 2>/dev/null | sed '1,3d;$d' || true)
   fi
-  [[ "$(plutil -extract RunAtLoad raw -o - "$PLIST" 2>/dev/null || true)" == "true" ]] && RUN_AT_LOAD="true"
+  [[ "$(plutil -extract RunAtLoad raw -o - "$SCHEDULE_PLIST" 2>/dev/null || true)" == "true" ]] && RUN_AT_LOAD="true"
 fi
 HOUR="${HOUR:-10}" MINUTE="${MINUTE:-0}"
 if [[ ! "$HOUR" =~ '^[0-9]+$' ]] || (( HOUR > 23 )) || [[ ! "$MINUTE" =~ '^[0-9]+$' ]] || (( MINUTE > 59 )); then
@@ -84,11 +79,10 @@ trap '/bin/rm -rf -- "$BUILD"' EXIT
 BUNDLE="$BUILD/$NAME.app"
 mkdir -p "$BUNDLE/Contents/MacOS" "$BUNDLE/Contents/Resources"
 swiftc -O -target "$(uname -m)-apple-macosx14.0" -module-cache-path "$BUILD/cache" \
-  -o "$BUNDLE/Contents/MacOS/$EXE" "$HERE/Sources/"*.swift "$HERE/Sources/RepoDeck/"*.swift
+  -o "$BUNDLE/Contents/MacOS/$NAME" "$HERE/Sources/"*.swift "$HERE/Sources/RepoDeck/"*.swift
 cp "$HERE/Resources/LICENSE-RepoDeck" "$BUNDLE/Contents/Resources/"
-# アイコンは Resources/ にある変換済みのもの（Assets.car と GitTagSync.icns）を使う。
-# GitTagSync.icon を直したら、tools/build-icon.sh（Xcode が要る）で作り直す。
-cp "$HERE/Resources/Assets.car" "$HERE/Resources/GitTagSync.icns" "$BUNDLE/Contents/Resources/"
+# Reposlet.icon を直したら、tools/build-icon.sh（Xcode が要る）で変換し直す。
+cp "$HERE/Resources/Assets.car" "$HERE/Resources/$NAME.icns" "$BUNDLE/Contents/Resources/"
 # 画面の文の訳（正本は英語。漏れは tools/check-strings.py で調べる）
 cp -R "$HERE"/Resources/*.lproj "$BUNDLE/Contents/Resources/"
 # 除外先の一覧の例（除外先の一覧がないとき、アプリがこれを写して作る）
@@ -98,12 +92,12 @@ cat > "$BUNDLE/Contents/Info.plist" <<EOF
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleIdentifier</key><string>$LABEL</string>
+  <key>CFBundleIdentifier</key><string>$BUNDLE_ID</string>
   <key>CFBundleName</key><string>$NAME</string>
   <key>CFBundleDisplayName</key><string>$NAME</string>
-  <key>CFBundleExecutable</key><string>$EXE</string>
-  <key>CFBundleIconFile</key><string>GitTagSync</string>
-  <key>CFBundleIconName</key><string>GitTagSync</string>
+  <key>CFBundleExecutable</key><string>$NAME</string>
+  <key>CFBundleIconFile</key><string>$NAME</string>
+  <key>CFBundleIconName</key><string>$NAME</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleLocalizations</key><array><string>en</string><string>ja</string></array>
@@ -130,9 +124,7 @@ if [[ -n "$BUILD_ONLY" ]]; then
   exit 0
 fi
 
-source "$HERE/tools/installed-app.sh"
-
-if [[ -e "$APP" || -L "$APP" ]] && ! matches_bundle_id "$APP" "$LABEL"; then
+if [[ -e "$APP" || -L "$APP" ]] && ! matches_bundle_id "$APP"; then
   print -u2 -r -- "ERROR: $(t "$APP に別のファイルがあります。" "A different file already exists at $APP.")"
   exit 1
 fi
@@ -149,11 +141,11 @@ cat > "$JOB" <<EOF
        --run：画面を出さずに同期する。--quiet：変化のない KEEP の行をログに出さない -->
   <key>ProgramArguments</key>
   <array>
-    <string>$APP/Contents/MacOS/$EXE</string>
+    <string>$APP/Contents/MacOS/$NAME</string>
     <string>--run</string>
     <string>--quiet</string>
   </array>
-  <key>AssociatedBundleIdentifiers</key><string>$LABEL</string>
+  <key>AssociatedBundleIdentifiers</key><array><string>$BUNDLE_ID</string></array>
   <!-- この時刻に実行する（アプリの「変更…」で変えられる）。スリープ中だった場合は起きたときに実行される -->
   <key>StartCalendarInterval</key>
   <dict>
@@ -178,44 +170,68 @@ plutil -replace RunAtLoad -bool "$RUN_AT_LOAD" "$JOB"
 plutil -lint -s "$JOB"
 
 mkdir -p "$HOME/Applications" "${PLIST:h}" "${LOG:h}"
-PREVIOUS_JOB="$BUILD/previous.plist"
 PREVIOUS_APP="$BUILD/previous.app"
-[[ ! -f "$PLIST" ]] || cp -p "$PLIST" "$PREVIOUS_JOB"
+loaded_jobs=() moved_from=() moved_to=()
+installed_app=0 installed_job=0
 
-# ログイン時の同期が立ち上がる前に、旧形式の除外リストを用意する。
-COPIED_LEGACY_EXCLUDES=0
-if [[ -f "$HERE/excludes.txt" && ! -f "$SUPPORT/excludes.txt" ]]; then
-  mkdir -p "$SUPPORT"
-  cp -p "$HERE/excludes.txt" "$SUPPORT/excludes.txt"
-  COPIED_LEGACY_EXCLUDES=1
-fi
+migrate_file() {
+  if [[ -f "$1" && ! -e "$2" && ! -L "$2" ]]; then
+    mkdir -p "${2:h}" && mv "$1" "$2" || return 1
+    moved_from+=("$1")
+    moved_to+=("$2")
+  fi
+}
 
-WAS_LOADED=0
-if launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1; then
-  WAS_LOADED=1
-  launchctl bootout "$DOMAIN/$LABEL"
-  for i in {1..20}; do launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1 || break; sleep 0.5; done
-fi
-
-stop_installed_app "$APP" "$EXE"
-if matches_bundle_id "$LEGACY_APP" "$LABEL"; then stop_installed_app "$LEGACY_APP" "$EXE"; fi
-if [[ -d "$APP" ]] && ! mv "$APP" "$PREVIOUS_APP"; then
-  if (( WAS_LOADED )); then launchctl bootstrap "$DOMAIN" "$PLIST"; fi
-  exit 1
-fi
-
-if ! { mv "$BUNDLE" "$APP" && cp "$JOB" "$PLIST" && launchctl bootstrap "$DOMAIN" "$PLIST"; }; then
-  launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
-  restore_installation() {
-    if matches_bundle_id "$APP" "$LABEL"; then mv "$APP" "$BUILD/failed.app" || return 1; fi
-    if [[ -d "$PREVIOUS_APP" ]]; then mv "$PREVIOUS_APP" "$APP" || return 1; fi
-    if [[ -f "$PREVIOUS_JOB" ]]; then
-      cp -p "$PREVIOUS_JOB" "$PLIST" || return 1
-      if (( WAS_LOADED )); then launchctl bootstrap "$DOMAIN" "$PLIST" || return 1; fi
-    else
-      rm -f "$PLIST" || return 1
+replace_installation() {
+  local plist job_label
+  for plist in "$PLIST" "$LEGACY_PLIST"; do
+    job_label="${plist:t:r}"
+    if launchctl print "$DOMAIN/$job_label" >/dev/null 2>&1; then
+      launchctl bootout "$DOMAIN/$job_label" || return 1
+      loaded_jobs+=("$plist")
+      for i in {1..20}; do launchctl print "$DOMAIN/$job_label" >/dev/null 2>&1 || break; sleep 0.5; done
+      if launchctl print "$DOMAIN/$job_label" >/dev/null 2>&1; then return 1; fi
     fi
-  }
+    if [[ -f "$plist" ]]; then mv "$plist" "$BUILD/${plist:t}.previous" || return 1; fi
+  done
+
+  if matches_bundle_id "$APP"; then stop_installed_app "$APP"; fi
+  if matches_bundle_id "$LEGACY_APP"; then stop_installed_app "$LEGACY_APP"; fi
+  if [[ -d "$APP" ]]; then mv "$APP" "$PREVIOUS_APP" || return 1; fi
+
+  # ログイン時の同期が立ち上がる前に、旧版のデータを引き継ぐ。
+  migrate_file "$LEGACY_SUPPORT/excludes.txt" "$SUPPORT/excludes.txt" || return 1
+  migrate_file "$HERE/excludes.txt" "$SUPPORT/excludes.txt" || return 1
+  migrate_file "$LEGACY_SUPPORT/last-run.json" "$SUPPORT/last-run.json" || return 1
+  migrate_file "$LEGACY_LOG" "$LOG" || return 1
+
+  mv "$BUNDLE" "$APP" || return 1
+  installed_app=1
+  mv "$JOB" "$PLIST" || return 1
+  installed_job=1
+  launchctl bootstrap "$DOMAIN" "$PLIST"
+}
+
+restore_installation() {
+  local i plist
+  if (( installed_job )); then
+    launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
+    rm -f "$PLIST" || return 1
+  fi
+  if (( installed_app )); then mv "$APP" "$BUILD/failed.app" || return 1; fi
+  if [[ -d "$PREVIOUS_APP" ]]; then mv "$PREVIOUS_APP" "$APP" || return 1; fi
+  for (( i=${#moved_from}; i>0; i-- )); do
+    mv "${moved_to[i]}" "${moved_from[i]}" || return 1
+  done
+  for plist in "$PLIST" "$LEGACY_PLIST"; do
+    if [[ -f "$BUILD/${plist:t}.previous" ]]; then
+      mv "$BUILD/${plist:t}.previous" "$plist" || return 1
+    fi
+  done
+  for plist in "${loaded_jobs[@]}"; do launchctl bootstrap "$DOMAIN" "$plist" || return 1; done
+}
+
+if ! replace_installation; then
   if ! restore_installation; then
     trap - EXIT
     print -u2 -r -- "ERROR: $(t "復元に失敗しました。退避先: $BUILD" "Could not restore the previous installation. Backups: $BUILD")"
@@ -224,10 +240,10 @@ if ! { mv "$BUNDLE" "$APP" && cp "$JOB" "$PLIST" && launchctl bootstrap "$DOMAIN
   exit 1
 fi
 
-if matches_bundle_id "$LEGACY_APP" "$LABEL"; then rm -rf "$LEGACY_APP"; fi
+if matches_bundle_id "$LEGACY_APP"; then rm -rf "$LEGACY_APP"; fi
+rmdir "$LEGACY_SUPPORT" 2>/dev/null || true
 
-if (( COPIED_LEGACY_EXCLUDES )) && cmp -s "$HERE/excludes.txt" "$SUPPORT/excludes.txt"; then
-  rm -f "$HERE/excludes.txt"
+if (( ${moved_from[(Ie)$HERE/excludes.txt]} )); then
   t "除外先の一覧を移しました: $SUPPORT/excludes.txt" "Moved the exclusion list to $SUPPORT/excludes.txt"
 fi
 

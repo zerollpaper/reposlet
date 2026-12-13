@@ -1,6 +1,6 @@
 # Folders that Reposlet never searches, tags or untags. The app copies this file to
-# ~/Library/Application Support/Git Tag Sync/excludes.txt the first time it runs.
-# Reposlet の除外先の初期値。アプリが初回に ~/Library/Application Support/Git Tag Sync/excludes.txt へ写す。
+# ~/Library/Application Support/Reposlet/excludes.txt the first time it runs.
+# Reposlet の除外先の初期値。アプリが初回に ~/Library/Application Support/Reposlet/excludes.txt へ写す。
 #
 # One folder per line (~ is allowed). Blank lines and lines starting with # are ignored.
 # Folders whose names start with "." are always excluded. You can also edit the list in the app (Excluded Folders).

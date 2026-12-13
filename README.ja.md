@@ -24,12 +24,12 @@ zsh install.sh --hour 9 --minute 30   # 毎日その時刻に同期する
 `install.sh` は次のことをします。
 
 1. アプリ `~/Applications/Reposlet.app` を作る。
-2. launchd のジョブ `local.git-tag-sync`（`~/Library/LaunchAgents/local.git-tag-sync.plist`）を作り直す。
+2. launchd のジョブ `local.reposlet`（`~/Library/LaunchAgents/local.reposlet.plist`）を作り直す。
 3. 0.3.0 以前を使っていた場合は、このフォルダの `excludes.txt` をアプリのデータの置き場へ移す。
 
 書類やデスクトップなども探す場合は、システム設定 → プライバシーとセキュリティ → **フルディスクアクセス** で `~/Applications/Reposlet.app` を追加します。
 
-旧版の Git Tag Sync を使っている場合も、同じ `zsh install.sh` で更新できます。旧アプリを Reposlet に置き換え、除外先、同期スケジュール、ログと前回の結果を引き継ぎます。アプリの識別子と launchd のジョブ名は引き続き `local.git-tag-sync` です。
+旧版の Git Tag Sync を使っている場合も、同じ `zsh install.sh` で更新できます。定期同期のジョブを切り替えて同期スケジュールを引き継ぎ、除外先、ログ、前回の結果を下記の Reposlet 用のパスへ移します。移し先に同名のファイルがあれば、両方のファイルを保持します。macOS の権限を引き継ぐため、アプリ識別子は `local.git-tag-sync` を使います。
 
 すでにクローンしている場合は、そのフォルダで `git remote set-url origin https://github.com/zerollpaper/reposlet.git` を実行すると、新しいリポジトリ URL に切り替わります。
 
@@ -43,7 +43,7 @@ launchd からシェルスクリプトを直接起動すると、フルディス
 
 macOS はフルディスクアクセスの許可を「アプリの署名」に対して記録します。
 
-- **キーチェーンにコード署名用の証明書があれば**（既定の名前は「Local Code Signing」。環境変数 `GIT_TAG_SYNC_SIGN_ID` で変えられる）、それで署名します。アプリは「識別子＋証明書」で見分けられるので、入れ直しても許可は外れません。
+- **キーチェーンにコード署名用の証明書があれば**（既定の名前は「Local Code Signing」。環境変数 `REPOSLET_SIGN_ID` で変えられる）、それで署名します。アプリは「識別子＋証明書」で見分けられるので、入れ直しても許可は外れません。
 - **なければアドホック署名**になります。アプリは中身のハッシュで見分けられるので、入れ直すたびに、フルディスクアクセスを「−」で消して「＋」で追加し直す必要があります（オンのまま残っている項目は古い署名に対するもので、切り替えても効きません）。
 
 自己署名の証明書は、次のコマンドで作れます（10年有効）。Homebrew の OpenSSL 3 以降では、そのままの形式だとキーチェーンに取り込めないので、`-certpbe`・`-keypbe`・`-macalg` で古い形式にしています。
@@ -102,13 +102,13 @@ Reposlet はホームフォルダから Git リポジトリを見つけます。
 
 ### 除外先
 
-`~/Library/Application Support/Git Tag Sync/excludes.txt` に保存されます（初回に `excludes.example.txt` から作られます）。1行に1フォルダ（`~` で始めてよい）で、空行と `#` で始まる行は読み飛ばします。手で編集してもかまいません（手で足したときは中のタグは外れないので、外したいときはアプリから追加してください）。
+`~/Library/Application Support/Reposlet/excludes.txt` に保存されます（初回に `excludes.example.txt` から作られます）。1行に1フォルダ（`~` で始めてよい）で、空行と `#` で始まる行は読み飛ばします。手で編集してもかまいません（手で足したときは中のタグは外れないので、外したいときはアプリから追加してください）。
 
 `~/Library` はフォルダの数がとても多く、探索時間の大半を占めます。ここにリポジトリを置いていなければ、除外したままにしておくと速くなります。
 
 ### ログ
 
-ログは `~/Library/Logs/git-tag-sync.log` に追記されます。1回分は「=== 開始」の行、変化（ADD・REMOVE）と警告、`SUMMARY` の行、「=== 終了（終了コード）」の行です。前回の結果は `~/Library/Application Support/Git Tag Sync/last-run.json` に保存されます。
+ログは `~/Library/Logs/reposlet.log` に追記されます。1回分は「=== 開始」の行、変化（ADD・REMOVE）と警告、`SUMMARY` の行、「=== 終了（終了コード）」の行です。前回の結果は `~/Library/Application Support/Reposlet/last-run.json` に保存されます。
 
 ### 言語
 
@@ -132,8 +132,8 @@ launchd のジョブ、アプリ、前回の結果を消します。除外先の
 | `excludes.example.txt` | 除外先の初期値。アプリに同梱する |
 | `install.sh` / `uninstall.sh` | 入れる・取り除く |
 | `VERSION` / `CHANGELOG.md` | 版（アプリの画面に出る）と変更点 |
-| `GitTagSync.icon` | アイコン（Icon Composer の形式）。ダーク・クリア・色合い調整の各表示に対応 |
-| `Resources/` | 変換済みのアイコン（`GitTagSync.icon` を直したら `tools/build-icon.sh` で作り直す。Xcode が要る）と、画面の文の訳（`*.lproj/Localizable.strings`。正本は英語なので `en.lproj` は空）。訳の漏れは `tools/check-strings.py` で調べる |
+| `Reposlet.icon` | アイコン（Icon Composer の形式）。ダーク・クリア・色合い調整の各表示に対応 |
+| `Resources/` | 変換済みのアイコン（`Reposlet.icon` を直したら `tools/build-icon.sh` で作り直す。Xcode が要る）と、画面の文の訳（`*.lproj/Localizable.strings`。正本は英語なので `en.lproj` は空）。訳の漏れは `tools/check-strings.py` で調べる |
 
 ## 検証
 

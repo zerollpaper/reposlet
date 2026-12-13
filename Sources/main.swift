@@ -8,15 +8,15 @@
 // - `--untag フォルダ [--dry-run]`：そのフォルダと中の「Git」タグを外す（uninstall.sh が使う）。
 // - 引数なしで開いたとき（Finder などから）：前回の結果、タグ付きのフォルダ、除外するフォルダ、リポジトリを画面に出す。
 //
-// 除外先は ~/Library/Application Support/Git Tag Sync/excludes.txt。実行時刻とログの場所は launchd の plist から読む。
+// 除外先は ~/Library/Application Support/Reposlet/excludes.txt。実行時刻とログの場所は launchd の plist から読む。
 import AppKit
 import CoreServices
 import SwiftUI
 
-let jobLabel = "local.git-tag-sync"
+let jobLabel = "local.reposlet"
 let home = FileManager.default.homeDirectoryForCurrentUser
 let jobPlistURL = home.appendingPathComponent("Library/LaunchAgents/\(jobLabel).plist")
-let appSupportURL = home.appendingPathComponent("Library/Application Support/Git Tag Sync")
+let appSupportURL = home.appendingPathComponent("Library/Application Support/Reposlet")
 let stateURL = appSupportURL.appendingPathComponent("last-run.json")
 /// 除外先の一覧（1行に1フォルダ）。画面からも編集する
 let excludesURL = appSupportURL.appendingPathComponent("excludes.txt")
@@ -177,7 +177,7 @@ struct JobSettings: Equatable {
   func write() throws {
     let data = try Data(contentsOf: jobPlistURL)
     guard var plist = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else {
-      throw NSError(domain: "GitTagSync", code: 1, userInfo: [NSLocalizedDescriptionKey: L("Cannot read the launchd configuration file.")])
+      throw NSError(domain: "Reposlet", code: 1, userInfo: [NSLocalizedDescriptionKey: L("Cannot read the launchd configuration file.")])
     }
     let times = plannedTimes.map { ["Hour": $0.hour, "Minute": $0.minute] }
     switch mode {
@@ -286,7 +286,7 @@ func appendToLog(_ text: String, at path: String) {
 
 /// ログの場所（launchd の plist にあればそれ）
 func logPath(_ settings: JobSettings) -> String {
-  settings.logPath ?? home.appendingPathComponent("Library/Logs/git-tag-sync.log").path
+  settings.logPath ?? home.appendingPathComponent("Library/Logs/reposlet.log").path
 }
 
 /// 同期する。タグを付け・外し、ログに書く行を out に渡し、結果を返す
@@ -360,11 +360,11 @@ func untagAll(in folder: String, dryRun: Bool = false, out: (String) -> Void = {
   let target = URL(fileURLWithPath: folder).standardizedFileURL.path
   var isDir: ObjCBool = false
   guard isInside(target, home.path), FileManager.default.fileExists(atPath: target, isDirectory: &isDir), isDir.boolValue else {
-    return .failure(NSError(domain: "GitTagSync", code: 2, userInfo: [NSLocalizedDescriptionKey:
+    return .failure(NSError(domain: "Reposlet", code: 2, userInfo: [NSLocalizedDescriptionKey:
       L("Specify your home folder or a folder inside it: %@", folder)]))
   }
   guard let tagged = taggedPaths(in: target) else {
-    return .failure(NSError(domain: "GitTagSync", code: 3, userInfo: [NSLocalizedDescriptionKey:
+    return .failure(NSError(domain: "Reposlet", code: 3, userInfo: [NSLocalizedDescriptionKey:
       L("Could not search for tagged folders with Spotlight. Nothing was changed.")]))
   }
   var count = 0

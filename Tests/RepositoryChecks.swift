@@ -33,7 +33,7 @@ import Foundation
     try git(repo, "add", "--", "tracked file")
     try git(repo, "commit", "-m", "root")
     let root = try git(repo, "rev-parse", "HEAD")
-    try git(repo, "remote", "add", "origin", "https://example.invalid/git-tag-sync")
+    try git(repo, "remote", "add", "origin", "https://example.invalid/reposlet")
     try expect(main.summary().comparison == .noRemoteRefs, "A remote with no fetched refs has its own state")
     try checkStatusFilters(main.summary(), matches: [])
     try git(repo, "update-ref", "refs/remotes/origin/main", root)

@@ -1,6 +1,6 @@
 #!/bin/zsh
 # Reposlet を取り除く。launchd のジョブ、アプリ、前回の結果を消す。
-# 除外先の一覧（~/Library/Application Support/Git Tag Sync/excludes.txt）とログ（~/Library/Logs/git-tag-sync.log）は残す。
+# 除外先の一覧（~/Library/Application Support/Reposlet/excludes.txt）とログ（~/Library/Logs/reposlet.log）は残す。
 # 使い方: zsh uninstall.sh [--remove-tags]
 #   --remove-tags：先に、ホームフォルダの中の「Git」タグをすべて外す（アプリを消す前に、アプリで外す）。
 set -euo pipefail
@@ -20,25 +20,21 @@ for arg in "$@"; do
 done
 source "${0:A:h}/tools/installed-app.sh"
 
-LABEL="local.git-tag-sync"
-EXE="GitTagSync"
-APP="$HOME/Applications/Reposlet.app"
-LEGACY_APP="$HOME/Applications/Git Tag Sync.app"
-SUPPORT="$HOME/Library/Application Support/Git Tag Sync"
-
-launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
+for label in "$LABEL" "$LEGACY_LABEL"; do
+  launchctl bootout "$DOMAIN/$label" 2>/dev/null || true
+done
 installed_apps=()
 for bundle in "$APP" "$LEGACY_APP"; do
-  if matches_bundle_id "$bundle" "$LABEL"; then
-    stop_installed_app "$bundle" "$EXE"
+  if matches_bundle_id "$bundle"; then
+    stop_installed_app "$bundle"
     installed_apps+=("$bundle")
   fi
 done
 if (( REMOVE_TAGS )); then
   untagged=0
   for bundle in "${installed_apps[@]}"; do
-    if [[ -x "$bundle/Contents/MacOS/$EXE" ]]; then
-      "$bundle/Contents/MacOS/$EXE" --untag "$HOME" | tail -1
+    if executable="$(bundle_executable "$bundle")"; then
+      "$executable" --untag "$HOME" | tail -1
       untagged=1
       break
     fi
@@ -47,7 +43,7 @@ if (( REMOVE_TAGS )); then
     t 'アプリがないので、タグは外せませんでした。' 'The app is not installed, so the tags were not removed.' >&2
   fi
 fi
-rm -f "$HOME/Library/LaunchAgents/$LABEL.plist" "$SUPPORT/last-run.json"
+rm -f "$PLIST" "$LEGACY_PLIST" "$SUPPORT/last-run.json" "$LEGACY_SUPPORT/last-run.json"
 for bundle in "${installed_apps[@]}"; do rm -rf "$bundle"; done
 t "取り除きました。除外先の一覧（$SUPPORT/excludes.txt）とログは残しています。" \
   "Uninstalled. The exclusion list ($SUPPORT/excludes.txt) and the log are kept."
