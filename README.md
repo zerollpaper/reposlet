@@ -4,14 +4,7 @@
 
 Reposlet is a read-only macOS viewer for discovering local Git repositories and browsing their status, history, and diffs. It also keeps the Finder “Git” tag in sync on a schedule.
 
-Select the "Git" tag in the Finder sidebar to see every repository on your Mac.
-
-## How it works
-
-- Searches your home folder for folders that contain `.git` (a directory or a file) and adds the "Git" tag to them.
-- Removes the tag from tagged folders that no longer contain `.git`.
-- Never searches, tags or untags inside the excluded folders or inside folders whose names start with `.` (tools keep many internal repositories there, such as editor or AI tool history and `~/.nvm`).
-- Everything runs inside the app: it walks the folders with the same OS mechanism as `find` (`fts`), reads and writes Finder tags through the macOS API, and asks Spotlight for tagged folders through its API (`MDQuery`). A sync takes about half a second without `~/Library`. The schedule is registered with `launchctl`. The repository browser reads data with the Git provided by the Command Line Tools (`/usr/bin/git`).
+![Reposlet showing a repository folder tree, commit graph, and file diff](docs/screenshot-en.jpg)
 
 ## Requirements
 
@@ -20,6 +13,8 @@ Select the "Git" tag in the Finder sidebar to see every repository on your Mac.
 - Xcode, only if you edit the icon
 
 ## Install
+
+After cloning, check out the branch or tag that contains Reposlet before running the installer.
 
 ```bash
 git clone https://github.com/zerollpaper/git-tag-sync.git
@@ -34,9 +29,11 @@ zsh install.sh --hour 9 --minute 30  # or every day at the time you choose
 2. (re)creates the launchd job `local.git-tag-sync` (`~/Library/LaunchAgents/local.git-tag-sync.plist`),
 3. moves `excludes.txt` from this folder to the app's data folder if you used version 0.3.0 or earlier.
 
-Then open System Settings > Privacy & Security > **Full Disk Access** and add `~/Applications/Reposlet.app` with the "+" button. Without it, folders such as Documents, Desktop and Downloads cannot be searched.
+Open System Settings → Privacy & Security → **Full Disk Access** and add `~/Applications/Reposlet.app` to include protected folders such as Documents and Desktop in discovery.
 
-If you already use Git Tag Sync, run the same `zsh install.sh` to upgrade. It replaces the old app with Reposlet and retains the exclusions, sync schedule, log, and last sync result.
+If you already use Git Tag Sync, run the same `zsh install.sh` to upgrade. It replaces the old app with Reposlet and retains the exclusions, sync schedule, log, and last sync result. The bundle identifier and launchd job label stay `local.git-tag-sync`.
+
+Use `zsh install.sh --build-only /path/to/output` to build `Reposlet.app` for testing without installing or registering the job.
 
 ### Why an app
 
@@ -63,42 +60,43 @@ cd / && rm -rf "$D"
 
 The legacy `-certpbe`/`-keypbe`/`-macalg` options are needed because the keychain cannot import the default format of OpenSSL 3 and later. `security find-identity -p codesigning` lists the certificate with `CSSMERR_TP_NOT_TRUSTED`; that does not matter for signing or for Full Disk Access.
 
-## Usage
+## Browse repositories
 
-The sidebar opens to your repositories. Expand a folder or search by name or path. Selecting a repository opens the commit graph and diff panes on the right. Click a remote name in the repository header to open its project page in your browser. The branch menu above the graph filters the history. The sidebar uses the same discovery and exclusions as tag sync and flags working-tree changes, local-only commits, and repositories without a remote or fetched refs.
+Reposlet searches your home folder for Git repositories, including linked worktrees. It skips excluded folders and folders whose names start with a dot. Expand folders in the sidebar or search by repository name or path.
 
-Use the external-link button beside a branch, commit, or selected file to open it in your browser. On supported hosts, a local branch links to its fetched upstream. Commit and file links use a commit ID reachable from fetched remote branches, so they identify a specific revision.
+- **Check status.** The sidebar marks uncommitted changes and local-only commits. It also distinguishes repositories without remotes from those without fetched remote refs.
+- **Filter the list.** Open the button next to search and select **Uncommitted**, **Local-only**, or both. With both selected, either condition matches. **All repositories** clears the status filter. You can combine it with name or path search and keep the matching folder hierarchy.
+- **Read history.** Choose a branch above the commit graph or show all branches. Hover over a graph line or dot to highlight the path and see its branch labels. Drag the handle between history and diffs to resize the panes.
+- **Inspect a diff.** The file tree has folder counts and per-file patches. **Commit** shows changes relative to the first parent. **Working tree** groups staged, unstaged, untracked, and conflicted files. **Branch comparison** shows changes from the common ancestor to the selected target branch.
 
-The toolbar shows the selected repository’s name and path. Toggle the sidebar with the button on the left of the toolbar. Drag the handle between history and diffs to resize them.
+When fetched remote refs are available, the local-only count includes commits reachable from any local branch and absent from every fetched remote ref, counted once. This includes branches without an upstream and branches you haven't checked out. Refresh uses the Git data already on disk.
 
-The history graph uses color to help trace branches. Hover over a line or commit dot to highlight that path and see its branch labels.
+### Open in a browser
 
-Use the filter button beside repository search to select Uncommitted, Local-only, or both. Selecting both shows repositories that match either condition. Choose All repositories to clear the filters. The filter works with name and path searches and keeps the matching repositories in their folder hierarchy.
+The remote name or menu in the toolbar opens the repository or project page. On supported hosts, use the external-link button beside the branch picker, commit ID, or selected file to open that item. Local branches use their fetched upstream. Commit and file links use a specific commit reachable from a fetched remote branch. Overleaf links to the project editor.
 
-Press ⌘K to search repositories, ⌘F to filter changed files by name or path, and ⌘R to refresh repositories. In either search field, use ↑ or ↓ to highlight a match, then press Return to open it. Return opens a single match directly, and Escape clears the filter.
+### Keyboard shortcuts
 
-The **Finder Tags** section of the sidebar opens the tag management pages:
+- **⌘K** focuses repository search. **⌘F** focuses changed-file search when there are files to search.
+- **⌘R** refreshes repository discovery and status.
+- In either search field, **↑** and **↓** highlight a result. **Return** opens it or the single matching result. **Esc** clears the text search.
+- **⌘,** opens Settings. **⌃⌘S** toggles the sidebar.
 
-- **Last Run**: status, time, counts (unchanged, tagged, untagged), the folders that changed, warnings and the log of that run. If some folders could not be read, it points you to Full Disk Access.
-- **Tagged Folders**: every folder that currently has the "Git" tag (found with Spotlight). Show it in Finder or exclude it.
+## Finder tags and sync
 
-Open **Reposlet → Settings…** (⌘,) or click the sidebar gear without leaving the current repository. Choose the language in **General** and the schedule in **Finder Tag Sync**.
+Reposlet can tag discovered repositories with **Git** and remove that tag from folders that are no longer repositories. You can use the tag in Finder to browse tagged folders. The repository viewer and tag sync use the same discovery and exclusions.
 
-**Search & Exclusions** shows the search scope and excluded folders shared by the repository browser and tag sync. Add folders with "Add Folder…" and remove them with "−". **Excluding a folder removes the "Git" tag from it and from everything inside it.** After you stop excluding it, the repositories inside are tagged at the next sync.
-
-The local-only count includes each commit reachable from any local branch that is absent from the locally fetched remote refs. It includes branches without an upstream and branches checked out elsewhere. A pushed branch can have zero local-only commits while still awaiting a merge into `main`. Use the refresh button to reread the local state. The browser uses the remote refs already on disk and does not fetch or change repositories.
-
-Select a commit or a branch comparison to see the changed files in a folder tree. Each folder shows its change count and can be expanded or collapsed. Select a file to open its patch beside the list. Commit changes are relative to the first parent, and branch comparison shows the changes from the common ancestor to the target branch. **Working tree** groups files by staging status.
-
-The **Last Run** header shows the next scheduled run, "Change…" (change the schedule), "Open Full Log" (open the log in Console) and "Sync Now" (syncs right in the app and writes to the same log).
+- **Last Run** shows the last result, changes, warnings, and next scheduled run. Use **Sync Now** to run it, or **Open Full Log** to view the log in Console.
+- **Tagged Folders** lists folders currently found by Spotlight with that tag. You can reveal a folder in Finder or exclude it.
+- **Settings → Search & Exclusions** manages the folder exclusions. Adding a folder removes the Git tag from it and its descendants. Removing an exclusion makes those repositories eligible at the next sync.
 
 ### Schedule
 
 Open Settings → Finder Tag Sync or click "Change…" next to the next run. Choose a schedule and click Save.
 
-- **Every day** at a time,
-- **Every few hours**: every 1, 2, 3, 4, 6, 8 or 12 hours from a start time,
-- **Never**: only when you click "Sync Now".
+- **Every day** runs at the chosen time.
+- **Every few hours** runs every 1, 2, 3, 4, 6, 8 or 12 hours from a start time.
+- **Never** disables scheduled times. You can still sync manually or at login if enabled.
 
 You can also turn on **Also sync at login**. If the Mac was asleep at a scheduled time, the sync runs when it wakes up. "Every N hours" is registered as a list of times (`StartCalendarInterval`) for that reason. The setting lives in the launchd plist; running `install.sh` again keeps it unless you pass `--hour`/`--minute`.
 
@@ -130,6 +128,7 @@ This removes the launchd job, the app and the saved result. It keeps the exclude
 | File | Purpose |
 |---|---|
 | `Sources/main.swift` | The app. With `--run` it syncs without a window and saves the result (the scheduled job uses this); with `--untag <folder>` it removes the tag from that folder and everything inside (`uninstall.sh --remove-tags` uses this); opened normally it shows the window |
+| `Sources/Repository*.swift` | Repository discovery, Git reads, and the repository workspace |
 | `excludes.example.txt` | The default excluded folders, bundled into the app |
 | `install.sh` / `uninstall.sh` | Install and uninstall |
 | `VERSION` / `CHANGELOG.md` | The version (shown in the app) and the changes |
@@ -138,7 +137,7 @@ This removes the launchd job, the app and the saved result. It keeps the exclude
 
 ## Checks
 
-Run `zsh tools/check-repositories.sh` to check discovery, working-tree states, commit counts, graph layout and diffs using temporary Git repositories.
+Run `zsh tools/check-repositories.sh` to check discovery, status filters, local-only counts, graph layout, diffs, and remote links with temporary Git repositories. Run `python3 tools/check-strings.py` to check localization.
 
 ## License
 
