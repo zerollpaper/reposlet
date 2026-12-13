@@ -14,11 +14,9 @@ Reposlet is a read-only macOS viewer for discovering local Git repositories and 
 
 ## Install
 
-After cloning, check out the branch or tag that contains Reposlet before running the installer.
-
 ```bash
-git clone https://github.com/zerollpaper/git-tag-sync.git
-cd git-tag-sync
+git clone https://github.com/zerollpaper/reposlet.git
+cd reposlet
 zsh install.sh                       # sync every day at 10:00 (first install)
 zsh install.sh --hour 9 --minute 30  # or every day at the time you choose
 ```
@@ -32,6 +30,8 @@ zsh install.sh --hour 9 --minute 30  # or every day at the time you choose
 Open System Settings → Privacy & Security → **Full Disk Access** and add `~/Applications/Reposlet.app` to include protected folders such as Documents and Desktop in discovery.
 
 If you already use Git Tag Sync, run the same `zsh install.sh` to upgrade. It replaces the old app with Reposlet and retains the exclusions, sync schedule, log, and last sync result. The bundle identifier and launchd job label stay `local.git-tag-sync`.
+
+If you already have a clone, run `git remote set-url origin https://github.com/zerollpaper/reposlet.git` from that folder to use the new repository address.
 
 Use `zsh install.sh --build-only /path/to/output` to build `Reposlet.app` for testing without installing or registering the job.
 

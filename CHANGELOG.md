@@ -2,11 +2,17 @@
 
 この形式は [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/) に、版の付け方は [Semantic Versioning](https://semver.org/lang/ja/) に従います。版の正本は `VERSION` です。
 
-## Unreleased
+## 1.0.0 - 2026-12-13
 
-- アプリ名を Reposlet に変更。従来のインストール手順で更新でき、Finder タグ同期の設定を引き継ぐ。
+### 追加
+
 - Mac 上のリポジトリを一覧し、未コミットの変更やローカルのみのコミットで絞り込めるようにした。
 - コミットグラフ、ファイル単位の差分、ワークツリー、ブランチ比較を読み取り専用で表示する。対応するリモートのブランチ・コミット・ファイルはブラウザでも開ける。
+
+### 変更
+
+- アプリ名を Reposlet に変更。従来のインストール手順で更新でき、Finder タグ同期の設定を引き継ぐ。
+- ツールバーとサイドバーを備えたリポジトリビューアをメインウィンドウにし、設定や検索をキーボードから開けるようにした。
 
 ## [0.5.0] - 2026-11-18
 
@@ -65,8 +71,8 @@
 - `install.sh`（`--hour`・`--minute` で時刻を指定、`--build-only`）と `uninstall.sh`。
 - キーチェーンのコード署名用の証明書があれば、それで署名する（入れ直してもフルディスクアクセスが外れない）。なければアドホック署名にする。
 
-[0.5.0]: https://github.com/zerollpaper/git-tag-sync/releases/tag/v0.5.0
-[0.4.0]: https://github.com/zerollpaper/git-tag-sync/releases/tag/v0.4.0
-[0.3.0]: https://github.com/zerollpaper/git-tag-sync/releases/tag/v0.3.0
-[0.2.0]: https://github.com/zerollpaper/git-tag-sync/releases/tag/v0.2.0
-[0.1.0]: https://github.com/zerollpaper/git-tag-sync/releases/tag/v0.1.0
+[0.5.0]: https://github.com/zerollpaper/reposlet/releases/tag/v0.5.0
+[0.4.0]: https://github.com/zerollpaper/reposlet/releases/tag/v0.4.0
+[0.3.0]: https://github.com/zerollpaper/reposlet/releases/tag/v0.3.0
+[0.2.0]: https://github.com/zerollpaper/reposlet/releases/tag/v0.2.0
+[0.1.0]: https://github.com/zerollpaper/reposlet/releases/tag/v0.1.0

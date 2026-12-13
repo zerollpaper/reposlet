@@ -14,11 +14,9 @@ Reposlet は、Mac 上の Git リポジトリを見つけて、状態・履歴�
 
 ## 入れ方
 
-クローンしたら、Reposlet が入っているブランチまたはタグをチェックアウトしてから、インストーラを実行します。
-
 ```bash
-git clone https://github.com/zerollpaper/git-tag-sync.git
-cd git-tag-sync
+git clone https://github.com/zerollpaper/reposlet.git
+cd reposlet
 zsh install.sh            # 初回は毎日 10:00 に同期する
 zsh install.sh --hour 9 --minute 30   # 毎日その時刻に同期する
 ```
@@ -32,6 +30,8 @@ zsh install.sh --hour 9 --minute 30   # 毎日その時刻に同期する
 書類やデスクトップなども探す場合は、システム設定 → プライバシーとセキュリティ → **フルディスクアクセス** で `~/Applications/Reposlet.app` を追加します。
 
 旧版の Git Tag Sync を使っている場合も、同じ `zsh install.sh` で更新できます。旧アプリを Reposlet に置き換え、除外先、同期スケジュール、ログと前回の結果を引き継ぎます。アプリの識別子と launchd のジョブ名は引き続き `local.git-tag-sync` です。
+
+すでにクローンしている場合は、そのフォルダで `git remote set-url origin https://github.com/zerollpaper/reposlet.git` を実行すると、新しいリポジトリ URL に切り替わります。
 
 試すだけなら `zsh install.sh --build-only /path/to/output` で `Reposlet.app` を作れます。このコマンドではインストールや定期実行の登録を行いません。
 
