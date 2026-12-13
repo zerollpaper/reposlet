@@ -11,8 +11,14 @@ struct FileDiffBrowser: View {
   let refresh: Int
 
   @State private var selection: Entry.ID?
+  @State private var collapsedFolders: Set<FolderID> = []
   @State private var listing: Listing?
   @State private var loadedPatch: LoadedPatch?
+
+  private struct FolderID: Hashable {
+    let area: ChangeArea?
+    let path: Data
+  }
 
   private enum Entry: Hashable, Identifiable {
     case revision(RevisionFile)
@@ -34,6 +40,13 @@ struct FileDiffBrowser: View {
       switch self {
       case .revision(let file): file.path
       case .worktree(let file): file.path
+      }
+    }
+
+    var pathBytes: Data {
+      switch self {
+      case .revision(let file): file.pathBytes
+      case .worktree(let file): Data(file.path.utf8)
       }
     }
 
@@ -155,12 +168,12 @@ struct FileDiffBrowser: View {
       List(selection: $selection) {
         switch source {
         case .revision:
-          ForEach(files) { row($0) }
+          fileTree(files)
         case .worktree(let changes):
           ForEach([ChangeArea.staged, .unstaged, .untracked, .unmerged], id: \.self) { area in
             let group = changes.filter { $0.area == area }.map(Entry.worktree)
             if !group.isEmpty {
-              Section(changeLabel(area)) { ForEach(group) { row($0) } }
+              Section(changeLabel(area)) { fileTree(group, area: area) }
             }
           }
         }
@@ -172,10 +185,51 @@ struct FileDiffBrowser: View {
     .background(Color(nsColor: .windowBackgroundColor))
   }
 
-  private func row(_ file: Entry) -> some View {
-    let directory = (file.path as NSString).deletingLastPathComponent
+  private func fileTree(_ files: [Entry], area: ChangeArea? = nil) -> some View {
+    let rows = DiffFileTreeRow.rows(for: files, path: \.pathBytes) { path in
+      collapsedFolders.contains(FolderID(area: area, path: path))
+    }
+    return ForEach(rows) { row in
+      switch row.item {
+      case .file(let file):
+        fileRow(file, depth: row.depth)
+      case .folder(let path, let name, let count):
+        folderRow(FolderID(area: area, path: path), name: displayGitPath(name), count: count, depth: row.depth)
+      }
+    }
+  }
+
+  private func folderRow(_ id: FolderID, name: String, count: Int, depth: Int) -> some View {
+    let expanded = !collapsedFolders.contains(id)
+    return Button {
+      if expanded { collapsedFolders.insert(id) }
+      else { collapsedFolders.remove(id) }
+    } label: {
+      HStack(spacing: 6) {
+        Image(systemName: expanded ? "chevron.down" : "chevron.right")
+          .font(.system(size: 8, weight: .semibold))
+          .frame(width: 10)
+        Image(systemName: expanded ? "folder.fill" : "folder")
+        Text(name).font(.callout.weight(.medium)).foregroundStyle(.primary)
+          .lineLimit(1).truncationMode(.middle)
+        Spacer(minLength: 3)
+        Text(count.formatted()).font(.caption.monospacedDigit())
+      }
+      .foregroundStyle(.secondary)
+      .padding(.leading, indentation(for: depth))
+      .padding(.vertical, 3)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(L("%1$@, %2$d changed files", name, count))
+    .accessibilityValue(expanded ? L("Expanded") : L("Collapsed"))
+    .help(displayGitPath(id.path))
+  }
+
+  private func fileRow(_ file: Entry, depth: Int) -> some View {
+    let name = file.pathBytes.split(separator: 47).last.map(displayGitPath) ?? file.path
     let (color, label) = statusStyle(file)
-    return HStack(alignment: .firstTextBaseline, spacing: 7) {
+    return HStack(spacing: 6) {
       Text(file.statusLetter)
         .font(.caption.monospaced().weight(.semibold))
         .foregroundStyle(color)
@@ -183,19 +237,18 @@ struct FileDiffBrowser: View {
         .frame(minWidth: 18)
         .background(color.opacity(0.11), in: RoundedRectangle(cornerRadius: 3))
         .accessibilityLabel(label)
-      VStack(alignment: .leading, spacing: 2) {
-        Text((file.path as NSString).lastPathComponent)
-          .font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
-        if !directory.isEmpty {
-          Text(directory).font(.caption2).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-        }
-      }
+      Text(name).font(.callout).lineLimit(1).truncationMode(.middle)
     }
+    .padding(.leading, indentation(for: depth) + 10)
     .padding(.vertical, 3)
     .frame(maxWidth: .infinity, alignment: .leading)
     .contentShape(Rectangle())
     .tag(file.id)
     .help(file.fullPath)
+  }
+
+  private func indentation(for depth: Int) -> CGFloat {
+    CGFloat(min(depth, 4)) * 11
   }
 
   private func statusStyle(_ file: Entry) -> (Color, String) {

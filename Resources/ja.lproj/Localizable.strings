@@ -180,3 +180,4 @@
 "Reading changed files…" = "変更ファイルを読み込み中…";
 "Renamed file" = "ファイル名を変更";
 "Select a changed file" = "変更ファイルを選択";
+"%1$@, %2$d changed files" = "%1$@、変更 %2$d ファイル";

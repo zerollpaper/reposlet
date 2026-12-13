@@ -73,7 +73,7 @@ The **Finder Tags** section of the sidebar opens the tag management pages:
 
 The local-only count includes each commit reachable from any local branch that is absent from the locally fetched remote refs. It includes branches without an upstream and branches checked out elsewhere. A pushed branch can have zero local-only commits while still awaiting a merge into `main`. Use the refresh button to reread the local state. The browser uses the remote refs already on disk and does not fetch or change repositories.
 
-Select a commit or a branch comparison to see the files that changed. Select a file to open its patch beside the list. Commit changes are relative to the first parent, and branch comparison shows the changes from the common ancestor to the target branch. **Working tree** groups files by staging status.
+Select a commit or a branch comparison to see the changed files in a folder tree. Each folder shows its change count and can be expanded or collapsed. Select a file to open its patch beside the list. Commit changes are relative to the first parent, and branch comparison shows the changes from the common ancestor to the target branch. **Working tree** groups files by staging status.
 
 The **Last Run** header shows the next scheduled run, "Change…" (change the schedule), "Open Full Log" (open the log in Console) and "Sync Now" (syncs right in the app and writes to the same log).
 

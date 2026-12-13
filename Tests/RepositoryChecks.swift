@@ -87,6 +87,7 @@ import Foundation
     try expect(main.patch(for: .revision(comparison, comparisonFiles[0])).text == mergePatch,
                "Branch comparison opens the selected file at the common ancestor")
     try checkRevisionFiles(in: noRemote)
+    try checkDiffFileTree()
 
     try write("staged\n", "tracked file", in: repo)
     try git(repo, "add", "--", "tracked file")
@@ -213,6 +214,38 @@ import Foundation
       let patch = try repository.patch(for: .revision(comparison, file))
       try expect(patch.text.contains("+raw marker \(index)"), "Select the exact file by its original path bytes")
     }
+  }
+
+  private static func checkDiffFileTree() throws {
+    struct File: Identifiable {
+      let id: Int
+      let path: Data
+    }
+    let paths = [
+      "README.md", "docs/README.md", "docs/guides/README.md", "docs/guides",
+      "src/README.md", "é/file.txt", "e\u{301}/file.txt"
+    ]
+    let files = paths.enumerated().map { File(id: $0.offset, path: Data($0.element.utf8)) }
+    let open = DiffFileTreeRow.rows(for: files, path: \.path) { _ in false }
+    let docs = Data("docs".utf8)
+    let guides = Data("docs/guides".utf8)
+    try expect(open.first?.id == .file(0), "Root files appear at the root of the diff tree")
+    try expect(open.contains { row in
+      if case .folder(let path, _, let count) = row.item { return path == docs && count == 3 && row.depth == 0 }
+      return false
+    }, "Folder counts include changes inside nested folders")
+    try expect(open.contains { $0.id == .file(2) && $0.depth == 2 }, "Nested files retain their depth")
+    try expect(open.contains { $0.id == .file(3) } && open.contains { $0.id == .folder(guides) },
+               "A file replaced by a folder keeps both changes in the tree")
+    let distinctFolders = [Data("é".utf8), Data("e\u{301}".utf8)]
+    try expect(distinctFolders.allSatisfy { path in open.contains { $0.id == .folder(path) } },
+               "Folder identities preserve distinct Git path bytes")
+
+    let folded = DiffFileTreeRow.rows(for: files, path: \.path) { $0 == guides }
+    try expect(folded.contains { $0.id == .folder(guides) } && !folded.contains { $0.id == .file(2) },
+               "Collapsing keeps the folder row and hides its descendants")
+    try expect(folded.contains { $0.id == .file(1) } && folded.contains { $0.id == .file(4) },
+               "Collapsing one folder leaves sibling changes visible")
   }
 
   private static func expect(_ condition: @autoclosure () throws -> Bool, _ message: String) throws {

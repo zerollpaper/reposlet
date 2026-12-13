@@ -201,13 +201,13 @@ struct RevisionFile: Hashable, Sendable {
   let originalPathBytes: Data?
   let statusLetter: String
 
-  var path: String { displayPath(pathBytes) }
-  var originalPath: String? { originalPathBytes.map(displayPath) }
+  var path: String { displayGitPath(pathBytes) }
+  var originalPath: String? { originalPathBytes.map(displayGitPath) }
+}
 
-  private func displayPath(_ bytes: Data) -> String {
-    if let path = String(data: bytes, encoding: .utf8) { return path }
-    return bytes.map { (32..<127).contains($0) ? String(UnicodeScalar($0)) : String(format: "\\x%02X", $0) }.joined()
-  }
+func displayGitPath(_ bytes: Data) -> String {
+  if let path = String(data: bytes, encoding: .utf8) { return path }
+  return bytes.map { (32..<127).contains($0) ? String(UnicodeScalar($0)) : String(format: "\\x%02X", $0) }.joined()
 }
 
 enum RepositoryDiff: Hashable, Sendable {
