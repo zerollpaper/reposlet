@@ -446,8 +446,6 @@ final class Model: ObservableObject {
   @Published var busy = false
   @Published var message: String?
   @Published var excludes: [String] = []
-  @Published var tagged: [String] = []
-  @Published var taggedLoading = false
   /// アプリで選んだ言語（空なら macOS の設定に合わせる）。変えると画面がその場で描き直される
   @Published var language = UserDefaults.standard.string(forKey: languageDefaultsKey) ?? "" {
     didSet {
@@ -468,7 +466,6 @@ final class Model: ObservableObject {
   func load() {
     settings = JobSettings.load()
     loadExcludes()
-    loadTagged()
     guard let data = try? Data(contentsOf: stateURL) else { record = nil; return }
     let decoder = JSONDecoder()
     decoder.dateDecodingStrategy = .iso8601
@@ -477,15 +474,6 @@ final class Model: ObservableObject {
 
   func loadExcludes() {
     excludes = loadExcludeList()
-  }
-
-  /// 今「Git」タグが付いているもの（Spotlight で探す）
-  func loadTagged() {
-    taggedLoading = true
-    DispatchQueue.global().async {
-      let paths = (taggedPaths(in: home.path) ?? []).sorted()
-      DispatchQueue.main.async { self.tagged = paths; self.taggedLoading = false }
-    }
   }
 
   /// 除外できるか。できなければ理由を返す。
@@ -527,7 +515,6 @@ final class Model: ObservableObject {
         case .failure(let error):
           self.message = L("Excluded the folder, but could not remove the tags: %@", error.localizedDescription)
         }
-        self.loadTagged()
       }
     }
   }
@@ -787,22 +774,40 @@ struct ResultTab: View {
 struct TaggedTab: View {
   @ObservedObject var model: Model
 
+  @State private var paths: [String] = []
+  @State private var loading = false
+  @State private var refresh = 0
+
   var body: some View {
+    // 除外直後は Spotlight に古い結果が残ることがある。
+    let visible = paths.filter { path in !model.excludes.contains(where: { isInside(path, $0) }) }
+    let updating = model.busy || model.syncing
     VStack(alignment: .leading, spacing: 8) {
       HStack {
-        Text(L("Folders with the “Git” tag (%d)", model.tagged.filter { path in !model.excludes.contains(where: { isInside(path, $0) }) }.count)).font(.headline)
-        if model.taggedLoading { ProgressView().controlSize(.small) }
+        Text(L("Folders with the “Git” tag (%d)", visible.count)).font(.headline)
+        if loading { ProgressView().controlSize(.small) }
         Spacer()
-        Button { model.loadTagged() } label: { Image(systemName: "arrow.clockwise") }
-          .buttonStyle(.borderless).help(L("Reload"))
+        Button { refresh += 1 } label: { Image(systemName: "arrow.clockwise") }
+          .buttonStyle(.borderless).help(L("Reload")).disabled(loading || updating)
       }
-      // 除外したばかりのものは、Spotlight に反映されるまで残って見えるので出さない。
-      List(model.tagged.filter { path in !model.excludes.contains(where: { isInside(path, $0) }) }, id: \.self) { path in
+      List(visible, id: \.self) { path in
         PathRow(path: path, symbol: "tag.fill", tint: .blue, onExclude: { model.addExclusion(path) })
       }
       .listStyle(.inset(alternatesRowBackgrounds: true))
       Text(L("Found with Spotlight. Newly tagged folders may take a moment to appear."))
         .font(.caption).foregroundStyle(.secondary)
+    }
+    .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+      refresh += 1
+    }
+    // 一覧が表示されている間だけ検索し、同期や除外処理の完了後にも更新する。
+    .task(id: updating ? nil : refresh) {
+      guard !updating else { loading = false; return }
+      loading = true
+      let result = await Task.detached(priority: .utility) { (taggedPaths(in: home.path) ?? []).sorted() }.value
+      guard !Task.isCancelled else { return }
+      paths = result
+      loading = false
     }
   }
 }
