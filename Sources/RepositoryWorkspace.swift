@@ -12,6 +12,7 @@ struct RepositoryWorkspace: View {
   @State private var maintenancePage: FinderPage?
   @State private var query = ""
   @FocusState private var searchFocused: Bool
+  @State private var focusAfterShowingSidebar = false
   @State private var unreadable = 0
   @State private var scanning = true
   @State private var readingStatuses = false
@@ -108,6 +109,18 @@ struct RepositoryWorkspace: View {
       }
     }
     .navigationSplitViewStyle(.balanced)
+    .onReceive(NotificationCenter.default.publisher(for: .findRepository)) { _ in
+      if columns == .detailOnly {
+        focusAfterShowingSidebar = true
+        columns = .all
+      } else {
+        searchFocused = true
+      }
+    }
+    .onReceive(NotificationCenter.default.publisher(for: .refreshRepositories)) { _ in
+      refresh += 1
+    }
+    .onPreferenceChange(ChangedFileSearchAvailability.self) { model.canSearchChangedFiles = $0 }
     .task(id: ScanRequest(excludes: model.excludes, refresh: refresh)) {
       await scan(excludes: model.excludes)
     }
@@ -155,41 +168,43 @@ struct RepositoryWorkspace: View {
   }
 
   private var searchField: some View {
-    HStack(spacing: 7) {
-      Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
-      TextField(L("Search repositories"), text: $query)
-        .textFieldStyle(.plain)
-        .focused($searchFocused)
-        .accessibilityLabel(L("Search repositories"))
-      if !query.isEmpty {
-        Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
-          .buttonStyle(.borderless)
-          .accessibilityLabel(L("Clear search"))
-      }
+    ViewerSearchField(title: L("Search repositories"), shortcut: "⌘K", query: $query, focus: $searchFocused) {
+      guard !search.isEmpty, let path = matches.first, matches.count == 1 else { return }
+      selection.wrappedValue = path
+      searchFocused = false
     }
-    .font(.callout)
-    .padding(.horizontal, 9)
-    .padding(.vertical, 7)
-    .background(Color.primary.opacity(0.055), in: Capsule())
-    .overlay { Capsule().strokeBorder(.quaternary) }
+    .task(id: focusAfterShowingSidebar) {
+      guard focusAfterShowingSidebar else { return }
+      // AppKit restores the split column's responder after attaching its view.
+      // Defer focus until the column has settled.
+      do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+      guard columns != .detailOnly else { return }
+      searchFocused = true
+      focusAfterShowingSidebar = false
+    }
+  }
+
+  private var search: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+  private var matches: [String] {
+    paths.filter { path in
+      path.localizedStandardContains(search) || shortPath(path).localizedStandardContains(search)
+    }
   }
 
   @ViewBuilder private var repositoryList: some View {
-    let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
     let isSearching = !search.isEmpty
-    let matches = isSearching ? paths.filter { path in
-      path.localizedStandardContains(search) || shortPath(path).localizedStandardContains(search)
-    } : []
+    let results = isSearching ? matches : []
     if scanning && paths.isEmpty {
       ProgressView(L("Finding repositories…")).controlSize(.small)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    } else if paths.isEmpty || (isSearching && matches.isEmpty) {
+    } else if paths.isEmpty || (isSearching && results.isEmpty) {
       ContentUnavailableView(isSearching ? L("No matching repositories") : L("No repositories found"),
                              systemImage: isSearching ? "magnifyingglass" : "folder")
     } else {
       List(selection: selection) {
         if isSearching {
-          ForEach(matches, id: \.self) { path in
+          ForEach(results, id: \.self) { path in
             repositoryRow(path, depth: 0, showPath: true)
           }
         } else {

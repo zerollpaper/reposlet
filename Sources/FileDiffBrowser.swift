@@ -1,5 +1,10 @@
 import SwiftUI
 
+struct ChangedFileSearchAvailability: PreferenceKey {
+  static let defaultValue = false
+  static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+
 struct FileDiffBrowser: View {
   enum Source {
     case revision(RevisionComparison)
@@ -9,7 +14,10 @@ struct FileDiffBrowser: View {
   let git: RepositoryGit
   let source: Source
   let refresh: Int
+  let active: Bool
 
+  @State private var query = ""
+  @FocusState private var searchFocused: Bool
   @State private var selection: Entry.ID?
   @State private var collapsedFolders: Set<FolderID> = []
   @State private var listing: Listing?
@@ -55,6 +63,11 @@ struct FileDiffBrowser: View {
       case .revision(let file): file.originalPath
       case .worktree(let file): file.originalPath
       }
+    }
+
+    var area: ChangeArea? {
+      if case .worktree(let file) = self { return file.area }
+      return nil
     }
 
     var statusLetter: String {
@@ -111,9 +124,14 @@ struct FileDiffBrowser: View {
     return PatchRequest(target: target, refresh: refresh)
   }
 
+  private var search: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+
   var body: some View {
     let files = entries
-    let selectedFile = files.first { $0.id == selection }
+    let matches = search.isEmpty ? files : files.filter {
+      $0.path.localizedStandardContains(search) || $0.originalPath?.localizedStandardContains(search) == true
+    }
+    let selectedFile = matches.first { $0.id == selection }
     let request = patchRequest(for: selectedFile)
     Group {
       if case .revision = source, currentListing == nil {
@@ -128,7 +146,7 @@ struct FileDiffBrowser: View {
         GeometryReader { pane in
           // Both panes use the available height, even when the diff is a short placeholder.
           HSplitView {
-            fileList(files)
+            fileList(matches, total: files.count)
               .frame(height: pane.size.height, alignment: .topLeading)
               .frame(minWidth: 150, idealWidth: 215, maxWidth: 260)
             VStack(alignment: .leading, spacing: 0) {
@@ -144,6 +162,10 @@ struct FileDiffBrowser: View {
           }
         }
       }
+    }
+    .preference(key: ChangedFileSearchAvailability.self, value: active && !files.isEmpty)
+    .onReceive(NotificationCenter.default.publisher(for: .findChangedFile)) { _ in
+      if active && !files.isEmpty { searchFocused = true }
     }
     .task(id: refresh) { await loadFiles() }
     .task(id: request) { await loadPatch(request) }
@@ -165,38 +187,52 @@ struct FileDiffBrowser: View {
     .background(.primary.opacity(0.035))
   }
 
-  private func fileList(_ files: [Entry]) -> some View {
+  private func fileList(_ files: [Entry], total: Int) -> some View {
     VStack(alignment: .leading, spacing: 0) {
-      Text(L("Changed files (%d)", files.count))
+      Text(search.isEmpty ? L("Changed files (%d)", total) : L("%1$d of %2$d changed files", files.count, total))
         .font(.caption.weight(.semibold))
         .foregroundStyle(.secondary)
         .padding(.horizontal, 12)
         .frame(height: 30)
         .accessibilityAddTraits(.isHeader)
+      ViewerSearchField(title: L("Search changed files"), shortcut: "⌘F", query: $query, focus: $searchFocused) {
+        guard !search.isEmpty, let file = files.first, files.count == 1 else { return }
+        selection = file.id
+        searchFocused = false
+      }
+      .padding(.horizontal, 8)
+      .padding(.bottom, 7)
       Divider()
-      List(selection: $selection) {
-        switch source {
-        case .revision:
-          fileTree(files)
-        case .worktree(let changes):
-          ForEach(ChangeArea.diffOrder, id: \.self) { area in
-            let group = changes.filter { $0.area == area }.map(Entry.worktree)
-            if !group.isEmpty {
-              Section(area.diffLabel) { fileTree(group, area: area) }
+      if files.isEmpty {
+        Text(L("No matching changed files"))
+          .font(.callout).foregroundStyle(.secondary)
+          .multilineTextAlignment(.center)
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+      } else {
+        List(selection: $selection) {
+          switch source {
+          case .revision:
+            fileTree(files)
+          case .worktree:
+            let groups = Dictionary(grouping: files, by: \.area)
+            ForEach(ChangeArea.diffOrder, id: \.self) { area in
+              if let group = groups[area] {
+                Section(area.diffLabel) { fileTree(group, area: area) }
+              }
             }
           }
         }
+        .listStyle(.sidebar)
+        .accessibilityLabel(L("Changed files"))
+        .scrollContentBackground(.hidden)
       }
-      .listStyle(.sidebar)
-      .accessibilityLabel(L("Changed files"))
-      .scrollContentBackground(.hidden)
     }
     .background(.primary.opacity(0.025))
   }
 
   private func fileTree(_ files: [Entry], area: ChangeArea? = nil) -> some View {
     let rows = DiffFileTreeRow.rows(for: files, path: \.pathBytes) { path in
-      collapsedFolders.contains(FolderID(area: area, path: path))
+      search.isEmpty && collapsedFolders.contains(FolderID(area: area, path: path))
     }
     return ForEach(rows) { row in
       switch row.item {
@@ -209,7 +245,7 @@ struct FileDiffBrowser: View {
   }
 
   private func folderRow(_ id: FolderID, name: String, count: Int, depth: Int) -> some View {
-    let expanded = !collapsedFolders.contains(id)
+    let expanded = !search.isEmpty || !collapsedFolders.contains(id)
     return Button {
       if expanded { collapsedFolders.insert(id) }
       else { collapsedFolders.remove(id) }
@@ -230,6 +266,7 @@ struct FileDiffBrowser: View {
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
+    .disabled(!search.isEmpty)
     .accessibilityLabel(L("%1$@, %2$d changed files", name, count))
     .accessibilityValue(expanded ? L("Expanded") : L("Collapsed"))
     .help(displayGitPath(id.path))
@@ -277,7 +314,14 @@ struct FileDiffBrowser: View {
 
   @ViewBuilder private func patchContent(_ request: PatchRequest) -> some View {
     if request.target == nil {
-      ContentUnavailableView(L("Select a changed file"), systemImage: "doc.text.magnifyingglass")
+      ContentUnavailableView {
+        Label(L("Select a changed file"), systemImage: "doc.text")
+      } actions: {
+        Button { searchFocused = true } label: {
+          Label(L("Search changed files"), systemImage: "magnifyingglass")
+        }
+        .help(L("Search changed files") + " (⌘F)")
+      }
     } else if let loadedPatch, loadedPatch.request == request {
       switch loadedPatch.result {
       case .failure(let error):

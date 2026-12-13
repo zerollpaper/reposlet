@@ -458,6 +458,7 @@ final class Model: ObservableObject {
     }
   }
   @Published var settingsPage: SettingsPage = .general
+  var canSearchChangedFiles = false
   var openSettings: (SettingsPage?) -> Void = { _ in }
   var onLanguageChange: (() -> Void)?
 
@@ -812,7 +813,13 @@ struct TaggedTab: View {
   }
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+extension Notification.Name {
+  static let findRepository = Notification.Name("findRepository")
+  static let findChangedFile = Notification.Name("findChangedFile")
+  static let refreshRepositories = Notification.Name("refreshRepositories")
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
   let model = Model()
   var window: NSWindow?
   var settingsWindow: NSWindow?
@@ -873,6 +880,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     NSApp.activate(ignoringOtherApps: true)
   }
 
+  @objc private func findRepository(_ sender: Any?) {
+    NotificationCenter.default.post(name: .findRepository, object: nil)
+  }
+
+  @objc private func findChangedFile(_ sender: Any?) {
+    NotificationCenter.default.post(name: .findChangedFile, object: nil)
+  }
+
+  @objc private func refreshRepositories(_ sender: Any?) {
+    NotificationCenter.default.post(name: .refreshRepositories, object: nil)
+  }
+
+  func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+    if menuItem.action == #selector(showSettings(_:)) { return true }
+    guard let window, NSApp.keyWindow === window, window.attachedSheet == nil else { return false }
+    return menuItem.action != #selector(findChangedFile(_:)) || model.canSearchChangedFiles
+  }
+
   /// メニューバーを作る（言語を変えたときも作り直す）
   func buildMenu() {
     let mainMenu = NSMenu()
@@ -893,11 +918,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     editMenu.addItem(withTitle: L("Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
     editMenu.addItem(withTitle: L("Paste"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
     editMenu.addItem(withTitle: L("Select All"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+    editMenu.addItem(.separator())
+    editMenu.addItem(withTitle: L("Search repositories"), action: #selector(findRepository(_:)), keyEquivalent: "k").target = self
+    editMenu.addItem(withTitle: L("Search changed files"), action: #selector(findChangedFile(_:)), keyEquivalent: "f").target = self
     editItem.submenu = editMenu
     let windowItem = NSMenuItem()
     mainMenu.addItem(windowItem)
     let windowMenu = NSMenu(title: L("Window"))
     windowMenu.addItem(withTitle: L("Close"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+    windowMenu.addItem(withTitle: L("Refresh repositories"), action: #selector(refreshRepositories(_:)), keyEquivalent: "r").target = self
     windowItem.submenu = windowMenu
     NSApp.mainMenu = mainMenu
   }

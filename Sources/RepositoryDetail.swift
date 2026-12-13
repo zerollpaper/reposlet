@@ -227,7 +227,7 @@ struct RepositoryDetail: View {
       }
     case .worktree:
       if let details {
-        FileDiffBrowser(git: git, source: .worktree(details.status.changes), refresh: refresh)
+        FileDiffBrowser(git: git, source: .worktree(details.status.changes), refresh: refresh, active: active)
       } else if case .failure = summary {
         diffPlaceholder(L("Status unavailable"))
       } else {
@@ -244,11 +244,11 @@ struct RepositoryDetail: View {
   }
 
   private func revisionFiles(_ comparison: RevisionComparison) -> some View {
-    FileDiffBrowser(git: git, source: .revision(comparison), refresh: refresh).id(comparison)
+    FileDiffBrowser(git: git, source: .revision(comparison), refresh: refresh, active: active).id(comparison)
   }
 
   private func diffPlaceholder(_ message: String, description: String? = nil) -> some View {
-    ContentUnavailableView(message, systemImage: "doc.text.magnifyingglass", description: description.map { Text($0) })
+    ContentUnavailableView(message, systemImage: "doc.text", description: description.map { Text($0) })
   }
 
   private func commitContext(_ commit: GraphCommit) -> some View {

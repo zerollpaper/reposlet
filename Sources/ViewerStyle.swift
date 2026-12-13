@@ -57,3 +57,38 @@ struct ViewerPicker<Value: Hashable>: View {
     .labelsHidden()
   }
 }
+
+struct ViewerSearchField: View {
+  let title: String
+  let shortcut: String
+  @Binding var query: String
+  var focus: FocusState<Bool>.Binding
+  var onSubmit: () -> Void
+
+  var body: some View {
+    HStack(spacing: 7) {
+      Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+      TextField(title, text: $query)
+        .textFieldStyle(.plain)
+        .focused(focus)
+        .onSubmit(onSubmit)
+      if !query.isEmpty {
+        Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+          .buttonStyle(.borderless)
+          .accessibilityLabel(L("Clear search"))
+      }
+    }
+    .onExitCommand {
+      if focus.wrappedValue {
+        query = ""
+        focus.wrappedValue = false
+      }
+    }
+    .font(.callout)
+    .padding(.horizontal, 9)
+    .padding(.vertical, 7)
+    .background(Color.primary.opacity(0.055), in: Capsule())
+    .overlay { Capsule().strokeBorder(.quaternary).allowsHitTesting(false) }
+    .help("\(title) (\(shortcut))")
+  }
+}

@@ -67,6 +67,8 @@ The sidebar opens to your repositories. Expand a folder or search by name or pat
 
 The toolbar shows the selected repository’s name and path. Toggle the sidebar with the button on the left of the toolbar. Drag the handle between history and diffs to resize them.
 
+Press ⌘K to search repositories, ⌘F to filter changed files by name or path, and ⌘R to refresh repositories. In either search field, press Return to open a single match or Escape to clear the filter.
+
 The **Finder Tags** section of the sidebar opens the tag management pages:
 
 - **Last Run**: status, time, counts (unchanged, tagged, untagged), the folders that changed, warnings and the log of that run. If some folders could not be read, it points you to Full Disk Access.

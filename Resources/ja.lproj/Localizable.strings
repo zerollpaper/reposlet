@@ -194,3 +194,6 @@
 "Open %@ in Browser" = "%@ をブラウザで開く";
 "Remotes" = "リモート";
 "Toggle Sidebar" = "サイドバーを切り替える";
+"Search changed files" = "変更ファイルを検索";
+"No matching changed files" = "一致する変更ファイルがありません";
+"%1$d of %2$d changed files" = "変更ファイル %1$d / %2$d 件";
