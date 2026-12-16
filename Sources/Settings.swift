@@ -32,7 +32,7 @@ struct SettingsView: View {
           }
           .formStyle(.grouped)
         case .exclusions:
-          ExcludesTab(model: model)
+          SearchFoldersTab(model: model)
             .disabled(model.busy || model.syncing)
             .padding(20)
         case .sync:
@@ -59,35 +59,55 @@ struct SettingsView: View {
         .padding(12)
       }
     }
-    .frame(width: 550, height: 435)
+    .frame(width: 550, height: 490)
     .onChange(of: model.settings) { _, new in draft = new }
   }
 }
 
-private struct ExcludesTab: View {
+private struct SearchFoldersTab: View {
   @ObservedObject var model: Model
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      GroupBox {
-        VStack(alignment: .leading, spacing: 4) {
-          Label(L("Search scope: your whole home folder (~)"), systemImage: "magnifyingglass")
-          Label(L("Always excluded: folders whose names start with “.” and everything inside (tools keep settings and caches there)"), systemImage: "eye.slash")
-            .fixedSize(horizontal: false, vertical: true)
-        }
-        .font(.callout).frame(maxWidth: .infinity, alignment: .leading).padding(4)
+    let hiddenFoldersLabel = L("Exclude folders whose names start with “.”")
+    return VStack(alignment: .leading, spacing: 10) {
+      HStack {
+        Text(L("Search folders (%d)", model.searchFolders.count)).font(.headline)
+        Spacer()
+        Button(L("Add Folder…")) { model.chooseSearchFolders() }
+          .accessibilityLabel(L("Add search folders"))
       }
+      List(model.searchFolders, id: \.self) { path in
+        PathRow(path: path, symbol: "folder",
+                onRemove: { model.removeSearchFolder(path) }, removeHint: L("Remove from search folders"))
+      }
+      .listStyle(.inset(alternatesRowBackgrounds: true))
+      .overlay {
+        if model.searchFolders.isEmpty {
+          Text(L("Add a folder to start searching."))
+            .font(.callout).foregroundStyle(.secondary).allowsHitTesting(false)
+        }
+      }
+      .frame(minHeight: 72)
+
+      Divider()
+
       HStack {
         Text(L("Excluded folders (%d)", model.excludes.count)).font(.headline)
         Spacer()
         Button(L("Add Folder…")) { model.chooseExclusions() }.disabled(model.busy)
+          .accessibilityLabel(L("Add excluded folders"))
       }
       List(model.excludes, id: \.self) { path in
         PathRow(path: path, symbol: "folder.badge.minus", tint: .secondary, onRemove: { model.removeExclusion(path) })
       }
       .listStyle(.inset(alternatesRowBackgrounds: true))
+      .frame(minHeight: 72)
+      Toggle(hiddenFoldersLabel,
+             isOn: Binding(get: { model.excludesHiddenFolders }, set: { model.setExcludesHiddenFolders($0) }))
+        .toggleStyle(.switch)
+        .accessibilityLabel(hiddenFoldersLabel)
       HStack(alignment: .top) {
-        Text(L("Excluding a folder removes the “Git” tag from it and from everything inside. After you stop excluding it, repositories inside are tagged at the next sync."))
+        Text(L("Excluding a folder removes the “Git” tag from it and from everything inside."))
           .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         Spacer()
         Button(L("Show excludes.txt")) { revealInFinder(excludesURL.path) }.controlSize(.small)

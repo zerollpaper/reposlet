@@ -3,9 +3,9 @@
 # Reposlet の除外先の初期値。アプリが初回に ~/Library/Application Support/Reposlet/excludes.txt へ写す。
 #
 # One folder per line (~ is allowed). Blank lines and lines starting with # are ignored.
-# Folders whose names start with "." are always excluded. You can also edit the list in the app (Excluded Folders).
+# Manage this list in Settings → Search & Exclusions, where you can also choose whether to search folders whose names start with ".".
 # 1行に1フォルダ（~ で始めてよい）。空行と # で始まる行は読み飛ばす。
-# 名前が . で始まるフォルダは常に除外する。アプリの「除外するフォルダ」からも編集できる。
+# 「設定 → 探索と除外」で一覧を編集し、名前が . で始まるフォルダを探索するかも選べる。
 
 # App settings and caches: a huge number of folders that takes most of the search time.
 # アプリの設定やキャッシュの置き場。フォルダの数が非常に多く、探索時間の大半を占める。

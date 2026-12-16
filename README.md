@@ -62,14 +62,14 @@ The legacy `-certpbe`/`-keypbe`/`-macalg` options are needed because the keychai
 
 ## Browse repositories
 
-Reposlet searches your home folder for Git repositories, including linked worktrees. It skips excluded folders and folders whose names start with a dot. Expand folders in the sidebar or search by repository name or path.
+Reposlet searches the configured folders for Git repositories, including linked worktrees. It starts with your home folder (`~`). Expand folders in the sidebar or search by repository name or path.
 
-- **Check status.** The sidebar marks uncommitted changes and local-only commits. It also distinguishes repositories without remotes from those without fetched remote refs.
-- **Filter the list.** Open the button next to search and select **Uncommitted**, **Local-only**, or both. With both selected, either condition matches. **All repositories** clears the status filter. You can combine it with name or path search and keep the matching folder hierarchy.
+- **Check status.** Repository rows show icons and counts for uncommitted changes and unpushed commits. Separate icons identify repositories without remotes and those without fetched remote refs. Hover over an icon for details.
+- **Filter the list.** Above search, icons show how many repositories match each status within the current search results. Hover over an icon to see its status. Open the button next to search and select **Uncommitted**, **Unpushed**, or **No remote**. With multiple statuses selected, any of them can match. **All repositories** clears the status filter. You can combine it with name or path search and keep the matching folder hierarchy.
 - **Read history.** Choose a branch above the commit graph or show all branches. Hover over a graph line or dot to highlight the path and see its branch labels. Drag the handle between history and diffs to resize the panes.
 - **Inspect a diff.** The file tree has folder counts and per-file patches. **Commit** shows changes relative to the first parent. **Working tree** groups staged, unstaged, untracked, and conflicted files. **Branch comparison** shows changes from the common ancestor to the selected target branch.
 
-When fetched remote refs are available, the local-only count includes commits reachable from any local branch and absent from every fetched remote ref, counted once. This includes branches without an upstream and branches you haven't checked out. Refresh uses the Git data already on disk.
+When fetched remote refs are available, the unpushed count includes commits reachable from any local branch and absent from every fetched remote ref, counted once. This includes branches without an upstream and branches you haven't checked out. Refresh uses the Git data already on disk.
 
 ### Open in a browser
 
@@ -88,7 +88,7 @@ Reposlet can tag discovered repositories with **Git** and remove that tag from f
 
 - **Last Run** shows the last result, changes, warnings, and next scheduled run. Use **Sync Now** to run it, or **Open Full Log** to view the log in Console.
 - **Tagged Folders** lists folders currently found by Spotlight with that tag. You can reveal a folder in Finder or exclude it.
-- **Settings → Search & Exclusions** manages the folder exclusions. Adding a folder removes the Git tag from it and its descendants. Removing an exclusion makes those repositories eligible at the next sync.
+- **Settings → Search & Exclusions** manages the search folders and exclusions used by the repository list and tag sync.
 
 ### Schedule
 
@@ -100,9 +100,15 @@ Open Settings → Finder Tag Sync or click "Change…" next to the next run. Cho
 
 You can also turn on **Also sync at login**. If the Mac was asleep at a scheduled time, the sync runs when it wakes up. "Every N hours" is registered as a list of times (`StartCalendarInterval`) for that reason. The setting lives in the launchd plist; running `install.sh` again keeps it unless you pass `--hour`/`--minute`.
 
-### Excluded folders
+### Search folders and exclusions
 
-They are saved in `~/Library/Application Support/Reposlet/excludes.txt` (created from `excludes.example.txt` the first time). One folder per line (`~` is allowed); blank lines and lines starting with `#` are ignored. You can also edit the file by hand; tags inside a folder you add by hand are not removed, so add it in the app if you want that.
+Add or remove folders under **Search Folders**. For example, add `~/Projects` and remove `~` to search only `~/Projects`. An empty list leaves no folders eligible for discovery or tag sync. Removing a search folder leaves existing tags in place. Search folders are stored in `~/Library/Application Support/Reposlet/search-folders.json`.
+
+**Exclude folders whose names start with “.”** is on by default. Turn it off to include those folders in discovery and tag sync. Explicitly excluded folders and Git metadata directories are still skipped.
+
+Adding an **Excluded Folder** removes the Git tag from it and its descendants. Removing an exclusion makes repositories within the search scope eligible at the next sync.
+
+Exclusions are saved in `~/Library/Application Support/Reposlet/excludes.txt` (created from `excludes.example.txt` the first time). One folder per line (`~` is allowed); blank lines and lines starting with `#` are ignored. You can also edit the file by hand; tags inside a folder you add by hand are not removed, so add it in the app if you want that.
 
 `~/Library` contains a very large number of folders and takes most of the search time. Keep it excluded unless you keep repositories there.
 

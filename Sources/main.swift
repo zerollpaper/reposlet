@@ -14,12 +14,14 @@ import CoreServices
 import SwiftUI
 
 let jobLabel = "local.reposlet"
-let home = FileManager.default.homeDirectoryForCurrentUser
+let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL
 let jobPlistURL = home.appendingPathComponent("Library/LaunchAgents/\(jobLabel).plist")
 let appSupportURL = home.appendingPathComponent("Library/Application Support/Reposlet")
 let stateURL = appSupportURL.appendingPathComponent("last-run.json")
 /// 除外先の一覧（1行に1フォルダ）。画面からも編集する
 let excludesURL = appSupportURL.appendingPathComponent("excludes.txt")
+let searchFolderSettings = SearchFolderSettings(url: appSupportURL.appendingPathComponent("search-folders.json"),
+                                                 home: home.path)
 let tagName = "Git"
 
 /// アプリにある言語（正本は英語）
@@ -253,20 +255,21 @@ func setTag(_ path: String, _ on: Bool) throws {
   try (url as NSURL).setResourceValue(names, forKey: .tagNamesKey)
 }
 
-/// Spotlight で「Git」タグが付いているものを、folder の中から探す（mdfind -onlyin と同じ）。
+/// Spotlight で「Git」タグが付いているものを、指定したフォルダの中から探す。
 /// Spotlight の API（MDQuery）に直接問い合わせ、結果がそろうまで待つ。失敗したら nil（そのときは何も変えずに止める）
-func taggedPaths(in folder: String) -> [String]? {
+func taggedPaths(in folders: [String]) -> [String]? {
+  guard !folders.isEmpty else { return [] }
   let queryString = "kMDItemUserTags == \"\(tagName)\"" as CFString
   guard let query = MDQueryCreate(kCFAllocatorDefault, queryString, nil, nil) else { return nil }
-  MDQuerySetSearchScope(query, [folder] as CFArray, 0)
+  MDQuerySetSearchScope(query, folders as CFArray, 0)
   guard MDQueryExecute(query, CFOptionFlags(kMDQuerySynchronous.rawValue)) else { return nil }
   var paths: [String] = []
   for index in 0..<MDQueryGetResultCount(query) {
     guard let raw = MDQueryGetResultAtIndex(query, index) else { continue }
     let item = Unmanaged<MDItem>.fromOpaque(raw).takeUnretainedValue()
-    if let path = MDItemCopyAttribute(item, kMDItemPath) as? String, isInside(path, folder) {
-      paths.append(path)
-    }
+    guard let itemPath = MDItemCopyAttribute(item, kMDItemPath) as? String else { continue }
+    let path = URL(fileURLWithPath: itemPath).standardizedFileURL.path
+    if folders.contains(where: { isInside(path, $0) }) { paths.append(path) }
   }
   return paths
 }
@@ -298,21 +301,30 @@ func performSync(dryRun: Bool, quiet: Bool, out: (String) -> Void) -> RunRecord 
   func emit(_ line: String) { log += line + "\n"; out(line) }
   func warn(_ line: String) { record.warnings.append(line); emit("WARNING: " + line) }
 
-  let excludes = loadExcludeList()
-  let scan = findRepositories(excludes: excludes)
+  let preferences: RepositorySearchPreferences
+  do {
+    preferences = try searchFolderSettings.load()
+  } catch {
+    emit("ERROR: " + L("Could not read the search folders: %@", error.localizedDescription))
+    record.exitCode = 1; record.end = Date(); record.log = log
+    return record
+  }
+  let scope = RepositorySearchScope(roots: preferences.folders, excludes: loadExcludeList(), home: home.path,
+                                    excludesHiddenFolders: preferences.excludesHiddenFolders)
+  let scan = findRepositories(in: scope)
   if !scan.unreadable.isEmpty {
     warn(L("Some folders could not be searched. The folders that could be checked are synced, but the sync is incomplete."))
     for item in scan.unreadable { warn(L("Could not read: %@", item.path)) }
     record.permissionProblem = scan.unreadable.contains { $0.permission }
   }
   // 外す候補を先に調べる。調べられなければ、何も変えずに止める
-  guard let tagged = taggedPaths(in: home.path) else {
+  guard let tagged = taggedPaths(in: scope.roots) else {
     emit("ERROR: " + L("Could not search for tagged folders with Spotlight. Nothing was changed."))
     record.exitCode = 1; record.end = Date(); record.log = log
     return record
   }
 
-  for repo in scan.repos where !isExcluded(repo, excludes) {
+  for repo in scan.repos {
     if hasTag(repo) {
       record.keep += 1
       if !quiet { emit("KEEP  : \(repo)") }
@@ -328,7 +340,7 @@ func performSync(dryRun: Bool, quiet: Bool, out: (String) -> Void) -> RunRecord 
   }
 
   let fm = FileManager.default
-  for path in tagged where !isExcluded(path, excludes) {
+  for path in tagged where scope.includes(path) {
     var isDir: ObjCBool = false
     let attributes = try? fm.attributesOfItem(atPath: path)
     guard attributes?[.type] as? FileAttributeType != .typeSymbolicLink,
@@ -356,14 +368,19 @@ func performSync(dryRun: Bool, quiet: Bool, out: (String) -> Void) -> RunRecord 
 }
 
 /// そのフォルダ自身と、その中で「Git」タグが付いているものからタグを外す。外した数を返す
-func untagAll(in folder: String, dryRun: Bool = false, out: (String) -> Void = { _ in }) -> Result<Int, Error> {
+func untagAll(in folder: String, allowedRoots: [String] = [home.path],
+              dryRun: Bool = false, out: (String) -> Void = { _ in }) -> Result<Int, Error> {
   let target = URL(fileURLWithPath: folder).standardizedFileURL.path
   var isDir: ObjCBool = false
-  guard isInside(target, home.path), FileManager.default.fileExists(atPath: target, isDirectory: &isDir), isDir.boolValue else {
+  guard allowedRoots.contains(where: { isInside(target, $0) }) else {
     return .failure(NSError(domain: "Reposlet", code: 2, userInfo: [NSLocalizedDescriptionKey:
       L("Specify your home folder or a folder inside it: %@", folder)]))
   }
-  guard let tagged = taggedPaths(in: target) else {
+  guard FileManager.default.fileExists(atPath: target, isDirectory: &isDir), isDir.boolValue else {
+    return .failure(NSError(domain: "Reposlet", code: 2, userInfo: [NSLocalizedDescriptionKey:
+      L("Could not read: %@", folder)]))
+  }
+  guard let tagged = taggedPaths(in: [target]) else {
     return .failure(NSError(domain: "Reposlet", code: 3, userInfo: [NSLocalizedDescriptionKey:
       L("Could not search for tagged folders with Spotlight. Nothing was changed.")]))
   }
@@ -446,6 +463,7 @@ final class Model: ObservableObject {
   @Published var busy = false
   @Published var message: String?
   @Published var excludes: [String] = []
+  @Published private var searchPreferences = RepositorySearchPreferences(folders: [home.path])
   /// アプリで選んだ言語（空なら macOS の設定に合わせる）。変えると画面がその場で描き直される
   @Published var language = UserDefaults.standard.string(forKey: languageDefaultsKey) ?? "" {
     didSet {
@@ -467,6 +485,12 @@ final class Model: ObservableObject {
   func load() {
     settings = JobSettings.load()
     loadExcludes()
+    do {
+      searchPreferences = try searchFolderSettings.load()
+    } catch {
+      searchPreferences = RepositorySearchPreferences(folders: [])
+      message = L("Could not read the search folders: %@", error.localizedDescription)
+    }
     guard let data = try? Data(contentsOf: stateURL) else { record = nil; return }
     let decoder = JSONDecoder()
     decoder.dateDecodingStrategy = .iso8601
@@ -477,12 +501,64 @@ final class Model: ObservableObject {
     excludes = loadExcludeList()
   }
 
+  var searchFolders: [String] { searchPreferences.folders }
+  var excludesHiddenFolders: Bool { searchPreferences.excludesHiddenFolders }
+
+  var searchScope: RepositorySearchScope {
+    RepositorySearchScope(roots: searchFolders, excludes: excludes, home: home.path,
+                          excludesHiddenFolders: excludesHiddenFolders)
+  }
+
+  private func updateSearchPreferences(adding: Bool = false, _ update: (inout RepositorySearchPreferences) -> Void) {
+    do {
+      let current = try adding ? searchFolderSettings.loadForAddingFolders() : searchFolderSettings.load()
+      var updated = current
+      update(&updated)
+      if updated != current { try searchFolderSettings.save(updated) }
+      searchPreferences = updated
+      message = nil
+    } catch {
+      message = L("Could not update the search settings: %@", error.localizedDescription)
+    }
+  }
+
+  func chooseSearchFolders() {
+    chooseFolders(prompt: L("Add"), message: L("Choose folders to search for Git repositories.")) { [weak self] urls in
+      self?.addSearchFolders(urls)
+    }
+  }
+
+  private func addSearchFolders(_ urls: [URL]) {
+    let folders = urls.map { $0.resolvingSymlinksInPath().standardizedFileURL.path }
+    let visibleFolders = folders.filter { !isGitMetadataPath($0) && (!excludesHiddenFolders || !isHiddenSearchPath($0)) }
+    if !visibleFolders.isEmpty {
+      updateSearchPreferences(adding: true) { preferences in
+        var seen = Set(preferences.folders)
+        preferences.folders += visibleFolders.filter { seen.insert($0).inserted }
+      }
+    }
+    if visibleFolders.count < folders.count && message == nil {
+      message = folders.contains(where: isGitMetadataPath)
+        ? L("Git metadata folders are always excluded.")
+        : L("Folders whose names start with “.” are currently excluded.")
+    }
+  }
+
+  func removeSearchFolder(_ path: String) {
+    updateSearchPreferences { $0.folders.removeAll { $0 == path } }
+  }
+
+  func setExcludesHiddenFolders(_ enabled: Bool) {
+    updateSearchPreferences { $0.excludesHiddenFolders = enabled }
+  }
+
   /// 除外できるか。できなければ理由を返す。
   func exclusionProblem(_ path: String) -> String? {
-    if !isInside(path, home.path) || path == home.path { return L("Choose a folder inside your home folder.") }
-    if path.dropFirst(home.path.count + 1).split(separator: "/").contains(where: { $0.hasPrefix(".") }) {
-      return L("Folders whose names start with “.” are always excluded.")
+    if path == home.path || path == "/" || !([home.path] + searchFolders).contains(where: { isInside(path, $0) }) {
+      return L("Choose a folder inside your home folder or within the search scope.")
     }
+    if isGitMetadataPath(path) { return L("Git metadata folders are always excluded.") }
+    if excludesHiddenFolders && isHiddenSearchPath(path) { return L("Folders whose names start with “.” are currently excluded.") }
     if let base = excludes.first(where: { isInside(path, $0) }) {
       return L("Already excluded (%@).", shortPath(base))
     }
@@ -506,8 +582,9 @@ final class Model: ObservableObject {
     loadExcludes()
     busy = true
     message = L("Removing tags inside %@…", shortPath(path))
+    let allowedRoots = [home.path] + searchFolders
     DispatchQueue.global().async {
-      let result = untagAll(in: path)
+      let result = untagAll(in: path, allowedRoots: allowedRoots)
       DispatchQueue.main.async {
         self.busy = false
         switch result {
@@ -531,19 +608,33 @@ final class Model: ObservableObject {
       return
     }
     loadExcludes()
-    message = L("Stopped excluding %@. Repositories inside will be tagged at the next sync (or when you click Sync Now).", shortPath(path))
+    message = L("Stopped excluding %@.", shortPath(path))
   }
 
   func chooseExclusions() {
+    chooseFolders(prompt: L("Exclude"),
+                  message: L("Choose folders to exclude. The “Git” tag is removed from them and from everything inside.")) { [weak self] urls in
+      for url in urls { self?.addExclusion(url.path) }
+    }
+  }
+
+  private func chooseFolders(prompt: String, message: String, onChoose: @escaping ([URL]) -> Void) {
     let panel = NSOpenPanel()
     panel.canChooseDirectories = true
     panel.canChooseFiles = false
     panel.allowsMultipleSelection = true
+    panel.showsHiddenFiles = !excludesHiddenFolders
     panel.directoryURL = home
-    panel.prompt = L("Exclude")
-    panel.message = L("Choose folders to exclude. The “Git” tag is removed from them and from everything inside.")
-    guard panel.runModal() == .OK else { return }
-    for url in panel.urls { addExclusion(url.path) }
+    panel.prompt = prompt
+    panel.message = message
+    let complete: (NSApplication.ModalResponse) -> Void = { response in
+      if response == .OK { onChoose(panel.urls) }
+    }
+    if let window = NSApp.keyWindow {
+      panel.beginSheetModal(for: window, completionHandler: complete)
+    } else {
+      panel.begin(completionHandler: complete)
+    }
   }
 
   /// このアプリの中で今すぐ同期する。自動の同期と同じ形でログに書き足し、結果を保存する
@@ -629,6 +720,7 @@ func displayDate(_ date: Date) -> String {
 
 func shortPath(_ path: String) -> String {
   let h = home.path
+  if path == h { return "~" }
   return path.hasPrefix(h + "/") ? "~" + path.dropFirst(h.count) : path
 }
 
@@ -659,6 +751,7 @@ struct PathRow: View {
   var tint: Color = .secondary
   var onExclude: (() -> Void)?
   var onRemove: (() -> Void)?
+  var removeHint: String?
 
   var body: some View {
     HStack(spacing: 8) {
@@ -673,7 +766,9 @@ struct PathRow: View {
       }
       if let onRemove {
         Button(action: onRemove) { Image(systemName: "minus.circle") }
-          .buttonStyle(.borderless).help(L("Stop excluding"))
+          .buttonStyle(.borderless)
+          .help(removeHint ?? L("Stop excluding"))
+          .accessibilityLabel(removeHint ?? L("Stop excluding"))
       }
     }
   }
@@ -779,9 +874,15 @@ struct TaggedTab: View {
   @State private var loading = false
   @State private var refresh = 0
 
+  private struct TagSearchRequest: Equatable {
+    let roots: [String]
+    let refresh: Int
+  }
+
   var body: some View {
     // 除外直後は Spotlight に古い結果が残ることがある。
-    let visible = paths.filter { path in !model.excludes.contains(where: { isInside(path, $0) }) }
+    let scope = model.searchScope
+    let visible = paths.filter(scope.includes)
     let updating = model.busy || model.syncing
     VStack(alignment: .leading, spacing: 8) {
       HStack {
@@ -802,10 +903,10 @@ struct TaggedTab: View {
       refresh += 1
     }
     // 一覧が表示されている間だけ検索し、同期や除外処理の完了後にも更新する。
-    .task(id: updating ? nil : refresh) {
+    .task(id: updating ? nil : TagSearchRequest(roots: scope.roots, refresh: refresh)) {
       guard !updating else { loading = false; return }
       loading = true
-      let result = await Task.detached(priority: .utility) { (taggedPaths(in: home.path) ?? []).sorted() }.value
+      let result = await Task.detached(priority: .utility) { (taggedPaths(in: scope.roots) ?? []).sorted() }.value
       guard !Task.isCancelled else { return }
       paths = result
       loading = false

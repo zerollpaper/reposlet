@@ -6,10 +6,11 @@ struct RepositoryFolder: Identifiable {
   let folders: [RepositoryFolder]
   var name: String { URL(fileURLWithPath: id).lastPathComponent }
 
-  static func tree(paths: [String], root: String) -> [RepositoryFolder] {
+  static func tree(paths: [String], scope: RepositorySearchScope) -> [RepositoryFolder] {
     let repositories = Set(paths)
     var children: [String: Set<String>] = [:]
     for path in paths {
+      guard let root = scope.roots.first(where: { isInside(path, $0) }) else { continue }
       var folder = path
       while folder != root {
         let parent = (folder as NSString).deletingLastPathComponent
@@ -17,19 +18,34 @@ struct RepositoryFolder: Identifiable {
         folder = parent
       }
     }
-    func descend(_ path: String) -> RepositoryFolder {
-      let folders = (children[path] ?? []).sorted {
+    func sortedPaths(_ paths: Set<String>) -> [String] {
+      paths.sorted {
         let order = $0.localizedStandardCompare($1)
         return order == .orderedSame ? $0 < $1 : order == .orderedAscending
-      }.map(descend)
-      return RepositoryFolder(id: path, isRepository: repositories.contains(path), folders: folders)
+      }
     }
-    let top = descend(root)
-    return top.isRepository ? [top] : top.folders
+    func descend(_ path: String) -> RepositoryFolder {
+      RepositoryFolder(id: path, isRepository: repositories.contains(path),
+                       folders: sortedPaths(children[path] ?? []).map(descend))
+    }
+    var topLevel = scope.roots.contains(scope.home) ? children[scope.home, default: []] : []
+    for root in scope.roots where root != scope.home {
+      if repositories.contains(root) || children[root] != nil { topLevel.insert(root) }
+    }
+    return sortedPaths(topLevel).map(descend)
   }
 }
 
 typealias SummaryResult = Result<RepositorySummary, Error>
+
+struct RepositoryRowForeground: ShapeStyle {
+  let color: Color
+
+  func resolve(in environment: EnvironmentValues) -> Color {
+    environment.backgroundProminence == .increased
+      ? Color(nsColor: .alternateSelectedControlTextColor) : color
+  }
+}
 
 struct RepositoryStatusBadges: View {
   let summary: SummaryResult?
@@ -40,31 +56,34 @@ struct RepositoryStatusBadges: View {
       switch summary {
       case nil:
         if compact {
-          Image(systemName: "ellipsis").foregroundStyle(.secondary).accessibilityLabel(L("Reading status…"))
+          Image(systemName: "ellipsis")
+            .foregroundStyle(.secondary)
+            .help(L("Reading status…"))
+            .accessibilityLabel(L("Reading status…"))
         } else {
           Text(L("Reading status…")).foregroundStyle(.secondary)
         }
       case .failure(let error):
-        badge(L("Status unavailable"), short: nil, icon: "exclamationmark.circle", color: .orange)
+        badge(L("Status unavailable"), icon: "exclamationmark.circle", color: .orange)
           .help(gitErrorMessage(error))
       case .success(let summary):
         let count = summary.changedFileCount
         if !compact || summary.hasUncommittedChanges {
           let countLabel = summary.status.didHitLimit ? "\(count)+" : "\(count)"
-          badge(L("%@ changed files", countLabel), short: countLabel,
+          badge(L("%@ changed files", countLabel), count: countLabel,
                 icon: "square.and.pencil", color: count > 0 ? .orange : .secondary)
         }
         switch summary.comparison {
         case .noRemote:
-          badge(L("No remote"), short: L("No remote"), icon: "link", color: .secondary)
+          badge(L("No remote"), icon: "link", color: .secondary)
         case .noRemoteRefs:
-          badge(L("No fetched remote refs"), short: L("No refs"), icon: "questionmark.circle", color: .secondary)
+          badge(L("No fetched remote refs"), icon: "questionmark.circle", color: .secondary)
         case .localOnly(let count):
           if !compact || count > 0 {
-            badge(L("%d local-only commits", count), short: "\(count)",
-                  icon: "arrow.up.circle", color: count > 0 ? .accentColor : .secondary)
+            badge(L("%d unpushed commits", count), count: "\(count)",
+                  icon: "arrow.up.circle", color: count > 0 ? Color(nsColor: .systemPurple) : .secondary)
           } else if !summary.hasUncommittedChanges {
-            badge(L("Clean"), short: nil, icon: "checkmark", color: .secondary)
+            badge(L("Clean"), icon: "checkmark", color: .secondary)
           }
         }
       }
@@ -73,12 +92,12 @@ struct RepositoryStatusBadges: View {
     .fixedSize()
   }
 
-  private func badge(_ label: String, short: String?, icon: String, color: Color) -> some View {
+  private func badge(_ label: String, count: String? = nil, icon: String, color: Color) -> some View {
     HStack(spacing: 3) {
       Image(systemName: icon)
-      if !compact || short != nil { Text(compact ? (short ?? label) : label).monospacedDigit() }
+      if let text = compact ? count : label { Text(text).monospacedDigit() }
     }
-    .foregroundStyle(color)
+    .foregroundStyle(RepositoryRowForeground(color: color))
     .padding(.horizontal, compact ? 0 : 6)
     .padding(.vertical, compact ? 0 : 3)
     .background(color.opacity(compact ? 0 : 0.1), in: Capsule())

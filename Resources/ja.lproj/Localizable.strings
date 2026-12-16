@@ -15,14 +15,20 @@
 "=== %1$@ started %2$@" = "=== %1$@ 開始 %2$@";
 "=== %1$@ finished (exit code %2$d)" = "=== %1$@ 終了（終了コード %2$d）";
 "WARNING: Cannot save the result: %@" = "WARNING: 結果を保存できません: %@";
-"Choose a folder inside your home folder." = "ホームフォルダの中のフォルダを選んでください。";
-"Folders whose names start with “.” are always excluded." = "名前が . で始まるフォルダの中は、もともと除外しています。";
+"Choose a folder inside your home folder or within the search scope." = "ホームフォルダの中か、探索範囲に含まれるフォルダを選んでください。";
+"Exclude folders whose names start with “.”" = "名前が「.」で始まるフォルダを除外";
+"Folders whose names start with “.” are currently excluded." = "名前が「.」で始まるフォルダは、現在の設定で除外されています。";
+"Git metadata folders are always excluded." = "Git の内部フォルダは常に除外します。";
+"Could not read the search folders: %@" = "探索するフォルダの設定を読めませんでした: %@";
+"Could not update the search settings: %@" = "探索設定を更新できませんでした: %@";
+"Choose folders to search for Git repositories." = "Git リポジトリを探索するフォルダを選んでください。";
+"Add" = "追加";
 "Already excluded (%@)." = "すでに除外しています（%@）。";
 "Could not write excludes.txt: %@" = "excludes.txt に書き込めませんでした: %@";
 "Removing tags inside %@…" = "%@ の中のタグを外しています…";
 "Excluded %1$@ and removed %2$@ “Git” tags." = "%1$@ を除外に追加し、「Git」タグを %2$@ 個外しました。";
 "Excluded the folder, but could not remove the tags: %@" = "除外には追加しましたが、タグを外せませんでした: %@";
-"Stopped excluding %@. Repositories inside will be tagged at the next sync (or when you click Sync Now)." = "%@ を除外から外しました。次の同期（「今すぐ同期」でも）で、中のリポジトリにタグが付きます。";
+"Stopped excluding %@." = "%@ を除外から外しました。";
 "Exclude" = "除外に追加";
 "Choose folders to exclude. The “Git” tag is removed from them and from everything inside." = "除外するフォルダを選んでください。そのフォルダと中の「Git」タグは外れます。";
 "A sync is running. Save again after it finishes." = "同期の実行中です。終わってから保存し直してください。";
@@ -56,11 +62,14 @@
 "Folders with the “Git” tag (%d)" = "今「Git」タグが付いているフォルダ（%d）";
 "Reload" = "読み込み直す";
 "Found with Spotlight. Newly tagged folders may take a moment to appear." = "Spotlight の検索結果です。タグを付けた直後は、反映まで少しかかることがあります。";
-"Search scope: your whole home folder (~)" = "探す範囲：ホームフォルダ全体（~）";
-"Always excluded: folders whose names start with “.” and everything inside (tools keep settings and caches there)" = "常に除外：名前が . で始まるフォルダとその中（ツールの設定やキャッシュの置き場のため）";
+"Search folders (%d)" = "探索するフォルダ（%d）";
+"Add search folders" = "探索するフォルダを追加";
+"Remove from search folders" = "探索するフォルダから外す";
+"Add a folder to start searching." = "探索するフォルダを追加してください。";
 "Excluded folders (%d)" = "除外するフォルダ（%d）";
+"Add excluded folders" = "除外するフォルダを追加";
 "Add Folder…" = "フォルダを追加…";
-"Excluding a folder removes the “Git” tag from it and from everything inside. After you stop excluding it, repositories inside are tagged at the next sync." = "除外に追加すると、そのフォルダと中の「Git」タグを外します。除外から外すと、次の同期で中のリポジトリにタグが付きます。";
+"Excluding a folder removes the “Git” tag from it and from everything inside." = "除外に追加したフォルダとその中から「Git」タグを外します。";
 "Show excludes.txt" = "excludes.txt を表示";
 "Sync automatically" = "自動で同期する";
 "Time" = "時刻";
@@ -103,7 +112,7 @@
 /* Repositories */
 "%@ changed files" = "変更 %@ ファイル";
 "%d folders could not be read." = "%d 個のフォルダを読み取れませんでした。";
-"%d local-only commits" = "ローカルのみ %d コミット";
+"%d unpushed commits" = "未プッシュのコミット %d 件";
 "(No subject)" = "（件名なし）";
 "All branches" = "すべてのブランチ";
 "Base branch" = "比較元";
@@ -113,7 +122,6 @@
 "Clean" = "ワークツリーに変更なし";
 "Commit" = "コミット";
 "Commit history" = "コミット履歴";
-"Compared with locally fetched remote refs." = "取得済みのリモート参照と比較しています。";
 "Conflict" = "競合";
 "Could not read Git %@ output." = "Git %@ の出力を読み取れませんでした。";
 "Diff" = "差分";
@@ -140,10 +148,10 @@
 "Status unavailable" = "状態を読み取れません";
 "Unstaged" = "未ステージ";
 "Untracked" = "未追跡";
+"Uses local state and fetched remote refs." = "ローカルと取得済みリモートで判定";
 "Working tree" = "ワークツリー";
 "Fetched remote branches" = "取得済みのリモートブランチ";
 "Local branches" = "ローカルブランチ";
-"No refs" = "参照なし";
 
 /* Repository workspace */
 "About Reposlet" = "Reposlet について";
@@ -207,7 +215,7 @@
 "All repositories" = "すべて";
 "Filter repositories" = "リポジトリを絞り込む";
 "Uncommitted" = "未コミット";
-"Local-only" = "ローカルのみ";
+"Unpushed" = "未プッシュ";
 "Clear repository filter" = "リポジトリの絞り込みを解除";
 "%1$d of %2$d repositories" = "%1$d / %2$d";
 "Some repository statuses are unavailable." = "一部のリポジトリの状態を読み取れませんでした。";

@@ -23,7 +23,7 @@ struct RepositoryWorkspace: View {
   @State private var refresh = 0
 
   private struct ScanRequest: Equatable {
-    let excludes: [String]
+    let scope: RepositorySearchScope
     let refresh: Int
   }
 
@@ -39,7 +39,8 @@ struct RepositoryWorkspace: View {
   }
 
   var body: some View {
-    NavigationSplitView(columnVisibility: $columns) {
+    let scope = model.searchScope
+    return NavigationSplitView(columnVisibility: $columns) {
       sidebar
         .toolbar(removing: .sidebarToggle)
         .navigationSplitViewColumnWidth(min: 235, ideal: 278, max: 312)
@@ -125,29 +126,46 @@ struct RepositoryWorkspace: View {
       refresh += 1
     }
     .onPreferenceChange(ChangedFileSearchAvailability.self) { model.canSearchChangedFiles = $0 }
-    .task(id: ScanRequest(excludes: model.excludes, refresh: refresh)) {
-      await scan(excludes: model.excludes)
+    .task(id: ScanRequest(scope: scope, refresh: refresh)) {
+      await scan(scope: scope)
     }
   }
 
   private var sidebar: some View {
-    let matchingPaths = matchingRepositories
+    let searchMatches = repositoriesMatchingSearch
+    let matchingPaths = isFiltering ? searchMatches.filter {
+      RepositoryStatusFilter.includes(summaries[$0].flatMap { try? $0.get() }, matchingAny: statusFilters)
+    } : searchMatches
     let flatSearch = !search.isEmpty && !isFiltering
     let entries = flatSearch
       ? matchingPaths.map { Entry(folder: RepositoryFolder(id: $0, isRepository: true, folders: []), depth: 0) }
-      : visibleEntries(isFiltering ? RepositoryFolder.tree(paths: matchingPaths, root: home.path) : folders)
+      : visibleEntries(isFiltering ? RepositoryFolder.tree(paths: matchingPaths, scope: model.searchScope) : folders)
     let candidates = search.isEmpty ? [] : entries.filter { $0.folder.isRepository }.map(\.id)
+    let heading = HStack(spacing: 8) {
+      Text(L("Repositories"))
+        .font(.headline.weight(.semibold)).foregroundStyle(.secondary)
+        .accessibilityAddTraits(.isHeader)
+      if !paths.isEmpty {
+        Text(isFiltering ? L("%1$d of %2$d repositories", matchingPaths.count, paths.count) : paths.count.formatted())
+          .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+      }
+      if scanning || readingStatuses { ProgressView().controlSize(.small) }
+    }
+    let overview = statusOverview(paths: searchMatches)
+
     return VStack(alignment: .leading, spacing: 0) {
-      HStack(spacing: 8) {
-        Text(L("Repositories"))
-          .font(.headline.weight(.semibold)).foregroundStyle(.secondary)
-          .accessibilityAddTraits(.isHeader)
-        if !paths.isEmpty {
-          Text(isFiltering ? L("%1$d of %2$d repositories", matchingPaths.count, paths.count) : paths.count.formatted())
-            .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: 8) {
+          heading.fixedSize(horizontal: true, vertical: false)
+          Spacer(minLength: 0)
+          overview.fixedSize(horizontal: true, vertical: false)
         }
-        Spacer()
-        if scanning || readingStatuses { ProgressView().controlSize(.small) }
+
+        VStack(alignment: .leading, spacing: 5) {
+          heading
+          overview
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
       }
       .padding(.horizontal, 15)
       .padding(.top, 8)
@@ -156,16 +174,20 @@ struct RepositoryWorkspace: View {
       HStack(spacing: 6) {
         searchField(candidates: candidates)
         filterMenu
+        if isFiltering {
+          Button { statusFilters.removeAll() } label: { Image(systemName: "xmark.circle.fill") }
+            .buttonStyle(.borderless)
+            .help(L("Clear repository filter"))
+            .accessibilityLabel(L("Clear repository filter"))
+        }
       }
       .padding(.horizontal, 12)
       .padding(.bottom, 8)
 
-      if isFiltering { activeFilter }
-
       repositoryList(entries: entries, empty: matchingPaths.isEmpty, flatSearch: flatSearch)
         .frame(maxHeight: .infinity)
 
-      if isFiltering && paths.contains(where: { path in
+      if searchMatches.contains(where: { path in
         if case .failure = summaries[path] { return true }
         return false
       }) {
@@ -184,7 +206,7 @@ struct RepositoryWorkspace: View {
           .padding(.top, 4)
       }
 
-      Text(L("Compared with locally fetched remote refs."))
+      Text(L("Uses local state and fetched remote refs."))
         .foregroundStyle(.secondary)
         .font(.caption)
         .padding(.horizontal, 14)
@@ -201,7 +223,8 @@ struct RepositoryWorkspace: View {
   private func filterTitle(_ filter: RepositoryStatusFilter) -> String {
     switch filter {
     case .uncommittedChanges: L("Uncommitted")
-    case .localOnlyCommits: L("Local-only")
+    case .localOnlyCommits: L("Unpushed")
+    case .noRemote: L("No remote")
     }
   }
 
@@ -253,17 +276,42 @@ struct RepositoryWorkspace: View {
     }
   }
 
-  private var activeFilter: some View {
-    HStack(spacing: 6) {
-      Text(selectedFilterTitle).lineLimit(1).foregroundStyle(.tint)
-      Button { statusFilters.removeAll() } label: { Image(systemName: "xmark.circle.fill") }
-        .buttonStyle(.borderless)
-        .accessibilityLabel(L("Clear repository filter"))
-      Spacer(minLength: 0)
+  private func statusOverview(paths: [String]) -> some View {
+    HStack(spacing: 8) {
+      ForEach(RepositoryStatusFilter.allCases, id: \.self) { filter in
+        statusCountLabel(filter, in: paths)
+      }
     }
     .font(.caption.weight(.medium))
-    .padding(.horizontal, 15)
-    .padding(.bottom, 6)
+  }
+
+  private func statusCountLabel(_ filter: RepositoryStatusFilter, in paths: [String]) -> some View {
+    let title = filterTitle(filter)
+    let count = statusCount(for: filter, in: paths)
+    let selected = statusFilters.contains(filter)
+    let icon = switch filter {
+    case .uncommittedChanges: "square.and.pencil"
+    case .localOnlyCommits: "arrow.up.circle"
+    case .noRemote: "link"
+    }
+    return HStack(spacing: 3) {
+      Image(systemName: icon)
+      Text(count).monospacedDigit()
+    }
+    .foregroundStyle(selected ? Color.accentColor : .secondary)
+    .contentShape(Rectangle())
+    .help(title)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(Text("\(title) \(count)"))
+    .accessibilityAddTraits(selected ? .isSelected : [])
+  }
+
+  private func statusCount(for filter: RepositoryStatusFilter, in paths: [String]) -> String {
+    guard !scanning && !readingStatuses else { return "—" }
+    let filters: Set<RepositoryStatusFilter> = [filter]
+    return paths.count { path in
+      RepositoryStatusFilter.includes(summaries[path].flatMap { try? $0.get() }, matchingAny: filters)
+    }.formatted()
   }
 
   private func searchField(candidates: [String]) -> some View {
@@ -289,13 +337,11 @@ struct RepositoryWorkspace: View {
 
   private var search: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-  private var matchingRepositories: [String] {
+  private var repositoriesMatchingSearch: [String] {
     let term = search
-    if term.isEmpty && !isFiltering { return paths }
+    if term.isEmpty { return paths }
     return paths.filter { path in
-      guard term.isEmpty || path.localizedStandardContains(term) || shortPath(path).localizedStandardContains(term)
-      else { return false }
-      return RepositoryStatusFilter.includes(summaries[path].flatMap { try? $0.get() }, matchingAny: statusFilters)
+      path.localizedStandardContains(term) || shortPath(path).localizedStandardContains(term)
     }
   }
 
@@ -402,7 +448,7 @@ struct RepositoryWorkspace: View {
         Spacer().frame(width: 10)
       }
       Image(systemName: "point.3.connected.trianglepath.dotted")
-        .foregroundStyle(.tint)
+        .foregroundStyle(RepositoryRowForeground(color: .accentColor))
         .accessibilityHidden(true)
       VStack(alignment: .leading, spacing: 2) {
         Text(URL(fileURLWithPath: path).lastPathComponent).font(.callout.weight(.medium)).lineLimit(1)
@@ -461,13 +507,14 @@ struct RepositoryWorkspace: View {
     .padding(.vertical, 8)
   }
 
-  @MainActor private func scan(excludes: [String]) async {
+  @MainActor private func scan(scope: RepositorySearchScope) async {
     scanning = true
     readingStatuses = false
-    let scan = await Task.detached(priority: .utility) { findRepositories(excludes: excludes) }.value
+    let scan = await Task.detached(priority: .utility) { findRepositories(in: scope) }.value
     guard !Task.isCancelled else { return }
-    let newFolders = RepositoryFolder.tree(paths: scan.repos, root: home.path)
-    if folders.isEmpty { expanded = Set(newFolders.map(\.id)) }
+    let newFolders = RepositoryFolder.tree(paths: scan.repos, scope: scope)
+    let newTopLevel = Set(newFolders.map(\.id))
+    expanded.formUnion(newTopLevel.subtracting(folders.map(\.id)))
     folders = newFolders
     paths = scan.repos
     unreadable = scan.unreadable.count

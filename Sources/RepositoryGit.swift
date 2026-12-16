@@ -35,7 +35,7 @@ enum RemoteComparison: Equatable, Sendable {
 }
 
 enum RepositoryStatusFilter: CaseIterable, Hashable {
-  case uncommittedChanges, localOnlyCommits
+  case uncommittedChanges, localOnlyCommits, noRemote
 
   static func includes(_ summary: RepositorySummary?, matchingAny filters: Set<Self>) -> Bool {
     if filters.isEmpty { return true }
@@ -47,6 +47,8 @@ enum RepositoryStatusFilter: CaseIterable, Hashable {
       case .localOnlyCommits:
         if case .localOnly(let count) = summary.comparison { return count > 0 }
         return false
+      case .noRemote:
+        return summary.comparison == .noRemote
       }
     }
   }

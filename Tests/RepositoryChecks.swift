@@ -26,7 +26,7 @@ import Foundation
     let standalone = RepositoryGit(path: noRemote.path)
     try expect(standalone.summary().comparison == .noRemote, "A repository without remotes has its own state")
     try expect(standalone.history(branch: nil, limit: 20).commits.isEmpty, "Unborn branches have an empty history")
-    try checkStatusFilters(standalone.summary(), matches: [])
+    try checkStatusFilters(standalone.summary(), matches: [.noRemote])
     try checkStatusFilters(nil, matches: [])
 
     try write("initial\n", "tracked file", in: repo)
@@ -48,9 +48,45 @@ import Foundation
     try git(repo, "switch", "main")
     try git(repo, "branch", "--set-upstream-to=origin/main")
     try git(repo, "worktree", "add", "--detach", worktree.path, root)
-    let scan = findRepositories(excludes: [exclude.path], root: fixtures.path)
+    let scope = RepositorySearchScope(roots: [fixtures.path, repo.path], excludes: [exclude.path], home: fixtures.path)
+    let scan = findRepositories(in: scope)
     try expect(Set(scan.repos) == Set([repo.path, worktree.path, noRemote.path]),
                "Discovery includes worktrees and respects explicit and hidden-folder exclusions")
+    try expect(scope.roots == [fixtures.path] && scan.unreadable.isEmpty,
+               "Overlapping search folders are scanned once")
+    let includingHidden = RepositorySearchScope(roots: [fixtures.path], excludes: [exclude.path],
+                                                home: fixtures.path, excludesHiddenFolders: false)
+    try expect(Set(findRepositories(in: includingHidden).repos) == Set([repo.path, worktree.path, noRemote.path, hidden.path]),
+               "Disabling hidden-folder exclusion includes dot folders but respects explicit exclusions")
+    try expect(includingHidden.includes(hidden.path) && !scope.includes(hidden.path),
+               "Tag sync uses the same hidden-folder policy as discovery")
+    let metadata = repo.appendingPathComponent(".git").path
+    let hiddenRoots = RepositorySearchScope(roots: [hidden.path, metadata], excludes: [],
+                                            home: fixtures.path, excludesHiddenFolders: false)
+    try expect(findRepositories(in: hiddenRoots).repos == [hidden.path] && !includingHidden.includes(metadata),
+               "An explicit dot-folder root is allowed while Git metadata is still excluded")
+    let custom = RepositorySearchScope(roots: [repo.path, noRemote.path, hidden.path, ignored.path],
+                                       excludes: [exclude.path], home: fixtures.path)
+    try expect(Set(findRepositories(in: custom).repos) == Set([repo.path, noRemote.path]),
+               "Separate search folders include each root repository and preserve exclusions")
+    try expect(!custom.includes(worktree.path) && !custom.includes(ignored.path),
+               "The sync scope excludes folders outside the roots and under exclusions")
+    let alias = fixtures.appendingPathComponent("Alias of Repo")
+    try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: repo)
+    let linkedRoot = RepositorySearchScope(roots: [alias.path], excludes: [], home: fixtures.path)
+    try expect(findRepositories(in: linkedRoot).unreadable.map(\.path) == [alias.path],
+               "A saved root that becomes a symlink is not followed")
+    let aliasExclusion = RepositorySearchScope(roots: [repo.path], excludes: [alias.path], home: fixtures.path)
+    try expect(findRepositories(in: aliasExclusion).repos.isEmpty,
+               "An exclusion applies to the same directory reached through another path")
+    let missing = fixtures.appendingPathComponent("Missing").path
+    let unavailable = RepositorySearchScope(roots: [repo.path, missing], excludes: [], home: fixtures.path)
+    let partialScan = findRepositories(in: unavailable)
+    try expect(partialScan.repos == [repo.path] && partialScan.unreadable.map(\.path) == [missing],
+               "An unavailable search folder is reported while other roots are scanned")
+    try expect(findRepositories(in: RepositorySearchScope(roots: [], excludes: [], home: fixtures.path)).repos.isEmpty,
+               "Removing every search folder stops discovery")
+    try checkSearchFolderSettings(home: fixtures, customFolders: [repo.path, noRemote.path])
     try expect(RepositoryGit(path: worktree.path).summary().status.branch == "(detached)",
                "Read the linked worktree's HEAD, not the primary checkout's HEAD")
 
@@ -111,9 +147,9 @@ import Foundation
 
     summary = try main.summary()
     try expect(summary.changedFileCount == 3, "Count unique changed files across staged and unstaged states")
-    try checkStatusFilters(summary, matches: Set(RepositoryStatusFilter.allCases))
+    try checkStatusFilters(summary, matches: [.uncommittedChanges, .localOnlyCommits])
     let withoutRemote = RepositorySummary(status: summary.status, branches: summary.branches, comparison: .noRemote)
-    try checkStatusFilters(withoutRemote, matches: [.uncommittedChanges])
+    try checkStatusFilters(withoutRemote, matches: [.uncommittedChanges, .noRemote])
     for (area, content) in [(ChangeArea.staged, "+staged"), (.unstaged, "+unstaged"), (.untracked, "+untracked")] {
       let change = summary.status.changes.first { $0.area == area && $0.path != ".gitattributes" }!
       try expect(main.patch(for: .worktree(change)).text.contains(content), "Read \(area) diff")
@@ -268,7 +304,32 @@ import Foundation
                  "Each repository filter matches the corresponding status")
     }
     try expect(RepositoryStatusFilter.includes(summary, matchingAny: Set(RepositoryStatusFilter.allCases)) == !matches.isEmpty,
-               "Selecting both filters includes repositories that match either status")
+               "Selecting all status filters includes repositories that match any status")
+  }
+
+  private static func checkSearchFolderSettings(home: URL, customFolders: [String]) throws {
+    let settings = SearchFolderSettings(url: home.appendingPathComponent("config/search-folders.json"), home: home.path)
+    try expect(settings.load() == RepositorySearchPreferences(folders: [home.path]),
+               "Missing settings default to home and exclude hidden folders")
+    let custom = RepositorySearchPreferences(folders: customFolders, excludesHiddenFolders: false)
+    try settings.save(custom)
+    try expect(settings.load() == custom, "Custom folders and the hidden-folder setting are restored")
+    try JSONEncoder().encode(customFolders).write(to: settings.url, options: .atomic)
+    try expect(settings.load() == RepositorySearchPreferences(folders: customFolders),
+               "Legacy folder lists preserve the default hidden-folder exclusion")
+    let empty = RepositorySearchPreferences(folders: [], excludesHiddenFolders: false)
+    try settings.save(empty)
+    try expect(settings.load() == empty, "An explicitly empty search list stays empty")
+
+    try Data("invalid".utf8).write(to: settings.url, options: .atomic)
+    let invalid = Result { try settings.load() }
+    if case .success = invalid { throw Failure(message: "Unreadable settings must not fall back to the home folder") }
+    try expect(settings.loadForAddingFolders().folders.isEmpty, "Explicitly adding folders can recover from corrupt settings")
+    let files = try FileManager.default.contentsOfDirectory(at: settings.url.deletingLastPathComponent(),
+                                                           includingPropertiesForKeys: nil)
+    let backups = files.filter { $0.lastPathComponent.hasPrefix("search-folders.json.invalid-") }
+    try expect(backups.count == 1 && Data(contentsOf: backups[0]) == Data("invalid".utf8),
+               "Recovery preserves the original settings")
   }
 
   private static func checkGraphColorsAndHover(
