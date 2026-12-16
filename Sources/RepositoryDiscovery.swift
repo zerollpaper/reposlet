@@ -124,7 +124,7 @@ struct RepositorySearchScope: Sendable, Equatable {
 }
 
 /// ファイルシステムの別名で同じディレクトリをたどっても、除外と重複排除を維持する。
-private struct SearchDirectoryID: Hashable, Sendable {
+struct SearchDirectoryID: Hashable, Sendable {
   let device: dev_t
   let inode: ino_t
 

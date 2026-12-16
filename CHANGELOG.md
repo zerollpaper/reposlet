@@ -2,6 +2,20 @@
 
 この形式は [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/) に、版の付け方は [Semantic Versioning](https://semver.org/lang/ja/) に従います。版の正本は `VERSION` です。
 
+## [1.1.0] - 2026-12-17
+
+### 追加
+
+- リポジトリごとに複数の埋め込みターミナルを開けるようにした。リポジトリを選び直すと最後に使った端末に戻り、他のリポジトリの端末も動き続ける。
+- ターミナルを開いているリポジトリの状態・履歴・差分を、ファイルの変更に合わせて自動で更新する。
+- 探索先のフォルダを追加・削除できるようにした。初期値はホームフォルダで、名前が `.` で始まるフォルダを除外するかどうかも選べる。
+- 検索欄の上に未コミット・未プッシュ・リモートなしの件数を表示する。アイコンと数字から絞り込みを切り替えられ、メニューのチェックと連動する。
+
+### 変更
+
+- 状態アイコンの説明をツールチップで表示し、オンの絞り込みはアイコンと同じ色の輪郭で示す。
+- ビルドに Swift 6.2 以降が必要になった。初回のビルドでは SwiftPM で依存ライブラリを取得する。
+
 ## [1.0.1] - 2026-12-13
 
 ### 修正
@@ -78,6 +92,7 @@
 - `install.sh`（`--hour`・`--minute` で時刻を指定、`--build-only`）と `uninstall.sh`。
 - キーチェーンのコード署名用の証明書があれば、それで署名する（入れ直してもフルディスクアクセスが外れない）。なければアドホック署名にする。
 
+[1.1.0]: https://github.com/zerollpaper/reposlet/releases/tag/v1.1.0
 [1.0.1]: https://github.com/zerollpaper/reposlet/releases/tag/v1.0.1
 [1.0.0]: https://github.com/zerollpaper/reposlet/releases/tag/v1.0.0
 [0.5.0]: https://github.com/zerollpaper/reposlet/releases/tag/v0.5.0

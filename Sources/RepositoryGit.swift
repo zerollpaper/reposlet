@@ -71,6 +71,21 @@ struct RepositoryGitError: LocalizedError, Sendable {
 struct RepositoryGit: Sendable {
   let path: String
 
+  func changeMonitorDirectories() -> [String] {
+    let worktree = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+    var directories: Set<String> = [worktree]
+    for option in ["--git-dir", "--git-common-dir"] {
+      guard let output = try? run(["rev-parse", "--path-format=absolute", option]),
+            output.data.last == 10,
+            let directory = String(data: output.data.dropLast(), encoding: .utf8),
+            directory.hasPrefix("/") else { continue }
+      directories.insert(URL(fileURLWithPath: directory).resolvingSymlinksInPath().path)
+    }
+    return directories.filter { path in
+      !directories.contains { other in other != path && isInside(path, other) }
+    }.sorted()
+  }
+
   func summary() throws -> RepositorySummary {
     let statusOutput = try run(
       ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all", "--no-ahead-behind",

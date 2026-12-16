@@ -8,6 +8,27 @@ extension View {
       .clipShape(outline)
       .overlay { outline.strokeBorder(.primary.opacity(0.075)).allowsHitTesting(false) }
   }
+
+  func statusTooltip(_ text: String) -> some View {
+    background { StatusTooltip(text: text) }
+  }
+}
+
+// Keep the native tooltip area independent of SwiftUI's accessibility grouping and List rows.
+private struct StatusTooltip: NSViewRepresentable {
+  let text: String
+
+  func makeNSView(context: Context) -> TooltipView { TooltipView() }
+
+  func updateNSView(_ view: TooltipView, context: Context) {
+    if view.toolTip != text {
+      view.toolTip = text
+    }
+  }
+
+  final class TooltipView: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+  }
 }
 
 /// Keep the platform segmented picker on older macOS versions.

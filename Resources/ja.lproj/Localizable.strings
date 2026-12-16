@@ -110,8 +110,10 @@
 "Could not search for tagged folders with Spotlight. Nothing was changed." = "Spotlight でタグの付いたフォルダを探せませんでした。何も変更していません。";
 
 /* Repositories */
+"%@ changed file" = "変更 %@ ファイル";
 "%@ changed files" = "変更 %@ ファイル";
 "%d folders could not be read." = "%d 個のフォルダを読み取れませんでした。";
+"%d unpushed commit" = "未プッシュのコミット %d 件";
 "%d unpushed commits" = "未プッシュのコミット %d 件";
 "(No subject)" = "（件名なし）";
 "All branches" = "すべてのブランチ";
@@ -216,6 +218,16 @@
 "Filter repositories" = "リポジトリを絞り込む";
 "Uncommitted" = "未コミット";
 "Unpushed" = "未プッシュ";
+"Open Terminal" = "ターミナルを開く";
+"Add Terminal" = "ターミナルを追加";
+"Focus Terminal" = "ターミナルに移動";
+"Close Terminal" = "ターミナルを閉じる";
+"Close Terminal Pane" = "ターミナルペインを閉じる";
+"Terminal" = "ターミナル";
+"Terminal %d" = "ターミナル %d";
+"This repository folder has changed. Close its previous terminals to open a new one." = "リポジトリのフォルダが変わりました。以前のターミナルを閉じると、新しく開けます。";
+"Terminal sessions" = "開いているターミナル";
+"Shell exited" = "シェルが終了しました";
 "Clear repository filter" = "リポジトリの絞り込みを解除";
 "%1$d of %2$d repositories" = "%1$d / %2$d";
 "Some repository statuses are unavailable." = "一部のリポジトリの状態を読み取れませんでした。";

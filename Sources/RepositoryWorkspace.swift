@@ -21,10 +21,25 @@ struct RepositoryWorkspace: View {
   @State private var scanning = true
   @State private var readingStatuses = false
   @State private var refresh = 0
+  @StateObject private var terminals = RepositoryTerminals()
+  @State private var showsTerminal = false
+  @State private var terminalFocus: TerminalFocusRequest?
+  @State private var terminalRefreshTasks: [String: Task<Void, Never>] = [:]
+  @State private var pendingTerminalRefreshes: Set<String> = []
+  @State private var repositoryRefreshes: [String: Int] = [:]
 
   private struct ScanRequest: Equatable {
     let scope: RepositorySearchScope
     let refresh: Int
+  }
+
+  private struct TerminalFocusRequest {
+    let sessionID: UUID
+    let id = UUID()
+  }
+
+  private var terminalTargetPath: String? {
+    maintenancePage == nil ? selectedPath : nil
   }
 
   private var selection: Binding<String?> {
@@ -40,6 +55,7 @@ struct RepositoryWorkspace: View {
 
   var body: some View {
     let scope = model.searchScope
+    let terminalDirectoryChanged = terminalTargetPath.map { terminals.isDirectoryChanged(at: $0) } ?? false
     return NavigationSplitView(columnVisibility: $columns) {
       sidebar
         .toolbar(removing: .sidebarToggle)
@@ -49,7 +65,9 @@ struct RepositoryWorkspace: View {
         ZStack {
           Group {
             if let selectedPath {
-              RepositoryDetail(git: RepositoryGit(path: selectedPath), summary: summaries[selectedPath], refresh: refresh, active: maintenancePage == nil)
+              RepositoryDetail(git: RepositoryGit(path: selectedPath), summary: summaries[selectedPath],
+                               refresh: refresh + repositoryRefreshes[selectedPath, default: 0],
+                               active: maintenancePage == nil)
                 .id(selectedPath)
             } else {
               VStack(spacing: 10) {
@@ -74,6 +92,16 @@ struct RepositoryWorkspace: View {
           }
         }
         .id(model.language)
+        if showsTerminal, let path = terminalTargetPath {
+          let session = terminals.selected(at: path)
+          Divider()
+          RepositoryTerminalPane(path: path, sessions: terminals.sessions(at: path),
+                                 session: session, directoryChanged: terminalDirectoryChanged,
+                                 focusRequest: terminalFocus?.sessionID == session?.id ? terminalFocus?.id : nil,
+                                 select: selectTerminal,
+                                 add: { focusTerminal(terminals.add(at: path)) },
+                                 close: { closeTerminal(at: path) })
+        }
         if let message = model.message {
           Divider()
           HStack(spacing: 9) {
@@ -111,6 +139,14 @@ struct RepositoryWorkspace: View {
           Button { refresh += 1 } label: { Label(L("Refresh repositories"), systemImage: "arrow.clockwise") }
             .help(L("Refresh repositories"))
         }
+        if let target = terminalTargetPath {
+          ToolbarItem(placement: .primaryAction) {
+            let action = showsTerminal && !terminalDirectoryChanged && terminals.selected(at: target)?.finished == false
+              ? L("Focus Terminal") : L("Open Terminal")
+            Button { focusTerminal(terminals.open(at: target)) } label: { Label(action, systemImage: "terminal") }
+              .help(action)
+          }
+        }
       }
     }
     .navigationSplitViewStyle(.balanced)
@@ -125,9 +161,58 @@ struct RepositoryWorkspace: View {
     .onReceive(NotificationCenter.default.publisher(for: .refreshRepositories)) { _ in
       refresh += 1
     }
+    .onReceive(terminals.repositoryChanges, perform: requestTerminalRefresh)
+    .onChange(of: terminalTargetPath) { terminalFocus = nil }
     .onPreferenceChange(ChangedFileSearchAvailability.self) { model.canSearchChangedFiles = $0 }
     .task(id: ScanRequest(scope: scope, refresh: refresh)) {
       await scan(scope: scope)
+    }
+    .onDisappear {
+      terminals.closeAll()
+      showsTerminal = false
+      terminalFocus = nil
+      for task in terminalRefreshTasks.values { task.cancel() }
+      terminalRefreshTasks.removeAll()
+      pendingTerminalRefreshes.removeAll()
+    }
+  }
+
+  private func focusTerminal(_ session: RepositoryTerminalSession?) {
+    showsTerminal = true
+    terminalFocus = session.map { TerminalFocusRequest(sessionID: $0.id) }
+  }
+
+  private func selectTerminal(_ session: RepositoryTerminalSession) {
+    terminals.select(session)
+    focusTerminal(session)
+  }
+
+  private func closeTerminal(at path: String) {
+    if let next = terminals.closeSelected(at: path) {
+      focusTerminal(next)
+    } else {
+      showsTerminal = false
+      terminalFocus = nil
+    }
+  }
+
+  private func requestTerminalRefresh(_ path: String) {
+    guard paths.contains(path) else { return }
+    if terminalRefreshTasks[path] != nil {
+      pendingTerminalRefreshes.insert(path)
+      return
+    }
+    terminalRefreshTasks[path] = Task { @MainActor in
+      repeat {
+        pendingTerminalRefreshes.remove(path)
+        let summary = await Task.detached(priority: .utility) { Result { try RepositoryGit(path: path).summary() } }.value
+        guard !Task.isCancelled else { return }
+        if paths.contains(path), model.searchScope.includes(path) {
+          summaries[path] = summary
+          repositoryRefreshes[path, default: 0] += 1
+        }
+      } while pendingTerminalRefreshes.contains(path)
+      terminalRefreshTasks[path] = nil
     }
   }
 
@@ -279,29 +364,38 @@ struct RepositoryWorkspace: View {
   private func statusOverview(paths: [String]) -> some View {
     HStack(spacing: 8) {
       ForEach(RepositoryStatusFilter.allCases, id: \.self) { filter in
-        statusCountLabel(filter, in: paths)
+        statusCountButton(filter, in: paths)
       }
     }
     .font(.caption.weight(.medium))
   }
 
-  private func statusCountLabel(_ filter: RepositoryStatusFilter, in paths: [String]) -> some View {
+  private func statusCountButton(_ filter: RepositoryStatusFilter, in paths: [String]) -> some View {
     let title = filterTitle(filter)
     let count = statusCount(for: filter, in: paths)
-    let selected = statusFilters.contains(filter)
-    let icon = switch filter {
-    case .uncommittedChanges: "square.and.pencil"
-    case .localOnlyCommits: "arrow.up.circle"
-    case .noRemote: "link"
+    let selection = filterSelection(for: filter)
+    let selected = selection.wrappedValue
+    return Button {
+      selection.wrappedValue.toggle()
+    } label: {
+      HStack(spacing: 3) {
+        Image(systemName: filter.icon)
+        Text(count).monospacedDigit()
+      }
+      .foregroundStyle(selected ? filter.color : .secondary)
+      .padding(.horizontal, 4)
+      .padding(.vertical, 2)
+      .background(selected ? filter.color.opacity(0.18) : .clear, in: Capsule())
+      .overlay {
+        if selected {
+          Capsule().strokeBorder(filter.color.opacity(0.8), lineWidth: 1)
+            .allowsHitTesting(false)
+        }
+      }
+      .contentShape(Rectangle())
     }
-    return HStack(spacing: 3) {
-      Image(systemName: icon)
-      Text(count).monospacedDigit()
-    }
-    .foregroundStyle(selected ? Color.accentColor : .secondary)
-    .contentShape(Rectangle())
-    .help(title)
-    .accessibilityElement(children: .ignore)
+    .buttonStyle(.plain)
+    .statusTooltip(title)
     .accessibilityLabel(Text("\(title) \(count)"))
     .accessibilityAddTraits(selected ? .isSelected : [])
   }
@@ -457,6 +551,7 @@ struct RepositoryWorkspace: View {
             .font(.caption2).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
         }
       }
+      .help(shortPath(path))
       Spacer(minLength: 3)
       RepositoryStatusBadges(summary: summaries[path], compact: true)
     }
@@ -464,7 +559,6 @@ struct RepositoryWorkspace: View {
     .padding(.vertical, showPath ? 3 : 0)
     .contentShape(Rectangle())
     .tag(path)
-    .help(shortPath(path))
   }
 
   private var finderNavigation: some View {
@@ -521,13 +615,15 @@ struct RepositoryWorkspace: View {
     if let selectedPath, !paths.contains(selectedPath) { self.selectedPath = nil }
     let currentPaths = Set(paths)
     summaries = summaries.filter { path, _ in currentPaths.contains(path) }
+    repositoryRefreshes = repositoryRefreshes.filter { path, _ in currentPaths.contains(path) }
     scanning = false
     readingStatuses = true
 
     for path in scan.repos {
+      let revision = repositoryRefreshes[path, default: 0]
       let summary = await Task.detached(priority: .utility) { Result { try RepositoryGit(path: path).summary() } }.value
       guard !Task.isCancelled else { return }
-      summaries[path] = summary
+      if repositoryRefreshes[path, default: 0] == revision { summaries[path] = summary }
     }
     readingStatuses = false
   }

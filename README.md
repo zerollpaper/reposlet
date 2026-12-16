@@ -2,14 +2,15 @@
 
 [日本語](README.ja.md)
 
-Reposlet is a read-only macOS viewer for discovering local Git repositories and browsing their status, history, and diffs. It also keeps the Finder “Git” tag in sync on a schedule.
+Reposlet finds Git repositories on your Mac and shows their status, history, and diffs. It includes a terminal for running Git commands and can keep the Finder “Git” tag in sync.
 
 ![Reposlet showing a repository folder tree, commit graph, and file diff](docs/screenshot-en.jpg)
 
 ## Requirements
 
 - macOS 14 or later
-- Command Line Tools (`swiftc`; `xcode-select --install`)
+- Swift 6.2 or later to build the app (Xcode or Command Line Tools)
+- A network connection on the first build so SwiftPM can fetch dependencies
 - Xcode, only if you edit the icon
 
 ## Install
@@ -65,11 +66,17 @@ The legacy `-certpbe`/`-keypbe`/`-macalg` options are needed because the keychai
 Reposlet searches the configured folders for Git repositories, including linked worktrees. It starts with your home folder (`~`). Expand folders in the sidebar or search by repository name or path.
 
 - **Check status.** Repository rows show icons and counts for uncommitted changes and unpushed commits. Separate icons identify repositories without remotes and those without fetched remote refs. Hover over an icon for details.
-- **Filter the list.** Above search, icons show how many repositories match each status within the current search results. Hover over an icon to see its status. Open the button next to search and select **Uncommitted**, **Unpushed**, or **No remote**. With multiple statuses selected, any of them can match. **All repositories** clears the status filter. You can combine it with name or path search and keep the matching folder hierarchy.
+- **Filter the list.** Above search, icons show how many repositories match each status within the current search results. Hover over an icon to see its status, or click it to toggle that filter. Active filters have an outline and a checkmark in the menu next to search. With multiple statuses selected, any of them can match. **All repositories** clears the status filter. You can combine it with name or path search and keep the matching folder hierarchy.
 - **Read history.** Choose a branch above the commit graph or show all branches. Hover over a graph line or dot to highlight the path and see its branch labels. Drag the handle between history and diffs to resize the panes.
 - **Inspect a diff.** The file tree has folder counts and per-file patches. **Commit** shows changes relative to the first parent. **Working tree** groups staged, unstaged, untracked, and conflicted files. **Branch comparison** shows changes from the common ancestor to the selected target branch.
 
 When fetched remote refs are available, the unpushed count includes commits reachable from any local branch and absent from every fetched remote ref, counted once. This includes branches without an upstream and branches you haven't checked out. Refresh uses the Git data already on disk.
+
+### Open a terminal
+
+Select a repository and use the terminal button in the toolbar to open a shell in that folder. Use **+** in the terminal header to add another shell for the same repository and the session menu to switch between shells. While the pane is open, selecting another repository shows its last-used session or offers to open one.
+
+Shells stay open as you switch repositories. Each new shell starts at the selected repository's root. Reposlet updates status, history, and diffs for repositories with open sessions when their files change. Use **×** to end the displayed session. Closing the last session for that repository also closes the pane.
 
 ### Open in a browser
 

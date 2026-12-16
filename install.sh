@@ -71,16 +71,18 @@ if [[ ! "$HOUR" =~ '^[0-9]+$' ]] || (( HOUR > 23 )) || [[ ! "$MINUTE" =~ '^[0-9]
 fi
 
 # --- 前提の確認 ---
-command -v swiftc >/dev/null || { print -u2 -r -- "ERROR: $(t 'swiftc がありません。xcode-select --install で Command Line Tools を入れてください。' 'swiftc is missing. Install the Command Line Tools with: xcode-select --install')"; exit 1; }
+command -v swift >/dev/null || { print -u2 -r -- "ERROR: $(t 'Swift がありません。Swift 6.2 以降の Xcode または Command Line Tools を入れてください。' 'Swift is missing. Install Xcode or Command Line Tools with Swift 6.2 or later.')"; exit 1; }
 
 # --- アプリを作る ---
 BUILD="$(/usr/bin/mktemp -d)"
 trap '/bin/rm -rf -- "$BUILD"' EXIT
 BUNDLE="$BUILD/$NAME.app"
 mkdir -p "$BUNDLE/Contents/MacOS" "$BUNDLE/Contents/Resources"
-swiftc -O -target "$(uname -m)-apple-macosx14.0" -module-cache-path "$BUILD/cache" \
-  -o "$BUNDLE/Contents/MacOS/$NAME" "$HERE/Sources/"*.swift "$HERE/Sources/RepoDeck/"*.swift
+swift build --package-path "$HERE" --configuration release --product "$NAME" --force-resolved-versions
+SWIFT_BIN_DIR=$(swift build --package-path "$HERE" --configuration release --show-bin-path)
+cp "$SWIFT_BIN_DIR/$NAME" "$BUNDLE/Contents/MacOS/$NAME"
 cp "$HERE/Resources/LICENSE-RepoDeck" "$BUNDLE/Contents/Resources/"
+cp "$HERE/.build/checkouts/SwiftTerm/LICENSE" "$BUNDLE/Contents/Resources/LICENSE-SwiftTerm"
 # Reposlet.icon を直したら、tools/build-icon.sh（Xcode が要る）で変換し直す。
 cp "$HERE/Resources/Assets.car" "$HERE/Resources/$NAME.icns" "$BUNDLE/Contents/Resources/"
 # 画面の文の訳（正本は英語。漏れは tools/check-strings.py で調べる）

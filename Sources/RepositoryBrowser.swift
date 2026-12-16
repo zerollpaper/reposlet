@@ -38,6 +38,24 @@ struct RepositoryFolder: Identifiable {
 
 typealias SummaryResult = Result<RepositorySummary, Error>
 
+extension RepositoryStatusFilter {
+  var icon: String {
+    switch self {
+    case .uncommittedChanges: "square.and.pencil"
+    case .localOnlyCommits: "arrow.up.circle"
+    case .noRemote: "link"
+    }
+  }
+
+  var color: Color {
+    switch self {
+    case .uncommittedChanges: .orange
+    case .localOnlyCommits: Color(nsColor: .systemPurple)
+    case .noRemote: .secondary
+    }
+  }
+}
+
 struct RepositoryRowForeground: ShapeStyle {
   let color: Color
 
@@ -58,30 +76,36 @@ struct RepositoryStatusBadges: View {
         if compact {
           Image(systemName: "ellipsis")
             .foregroundStyle(.secondary)
-            .help(L("Reading status…"))
+            .statusTooltip(L("Reading status…"))
             .accessibilityLabel(L("Reading status…"))
         } else {
           Text(L("Reading status…")).foregroundStyle(.secondary)
         }
       case .failure(let error):
-        badge(L("Status unavailable"), icon: "exclamationmark.circle", color: .orange)
-          .help(gitErrorMessage(error))
+        badge(L("Status unavailable"), icon: "exclamationmark.circle", color: .orange,
+              tooltip: gitErrorMessage(error))
       case .success(let summary):
         let count = summary.changedFileCount
         if !compact || summary.hasUncommittedChanges {
-          let countLabel = summary.status.didHitLimit ? "\(count)+" : "\(count)"
-          badge(L("%@ changed files", countLabel), count: countLabel,
-                icon: "square.and.pencil", color: count > 0 ? .orange : .secondary)
+          let capped = summary.status.didHitLimit
+          let countLabel = capped ? "\(count)+" : "\(count)"
+          let label = count == 1 && !capped ? L("%@ changed file", countLabel) : L("%@ changed files", countLabel)
+          badge(label, count: countLabel,
+                icon: RepositoryStatusFilter.uncommittedChanges.icon,
+                color: count > 0 ? RepositoryStatusFilter.uncommittedChanges.color : .secondary)
         }
         switch summary.comparison {
         case .noRemote:
-          badge(L("No remote"), icon: "link", color: .secondary)
+          badge(L("No remote"), icon: RepositoryStatusFilter.noRemote.icon,
+                color: RepositoryStatusFilter.noRemote.color)
         case .noRemoteRefs:
           badge(L("No fetched remote refs"), icon: "questionmark.circle", color: .secondary)
         case .localOnly(let count):
           if !compact || count > 0 {
-            badge(L("%d unpushed commits", count), count: "\(count)",
-                  icon: "arrow.up.circle", color: count > 0 ? Color(nsColor: .systemPurple) : .secondary)
+            let label = count == 1 ? L("%d unpushed commit", count) : L("%d unpushed commits", count)
+            badge(label, count: "\(count)",
+                  icon: RepositoryStatusFilter.localOnlyCommits.icon,
+                  color: count > 0 ? RepositoryStatusFilter.localOnlyCommits.color : .secondary)
           } else if !summary.hasUncommittedChanges {
             badge(L("Clean"), icon: "checkmark", color: .secondary)
           }
@@ -92,7 +116,8 @@ struct RepositoryStatusBadges: View {
     .fixedSize()
   }
 
-  private func badge(_ label: String, count: String? = nil, icon: String, color: Color) -> some View {
+  private func badge(_ label: String, count: String? = nil, icon: String, color: Color,
+                     tooltip: String? = nil) -> some View {
     HStack(spacing: 3) {
       Image(systemName: icon)
       if let text = compact ? count : label { Text(text).monospacedDigit() }
@@ -101,7 +126,7 @@ struct RepositoryStatusBadges: View {
     .padding(.horizontal, compact ? 0 : 6)
     .padding(.vertical, compact ? 0 : 3)
     .background(color.opacity(compact ? 0 : 0.1), in: Capsule())
-    .help(label)
+    .statusTooltip(tooltip ?? label)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(label)
   }

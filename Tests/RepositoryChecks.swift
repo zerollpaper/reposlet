@@ -87,8 +87,14 @@ import Foundation
     try expect(findRepositories(in: RepositorySearchScope(roots: [], excludes: [], home: fixtures.path)).repos.isEmpty,
                "Removing every search folder stops discovery")
     try checkSearchFolderSettings(home: fixtures, customFolders: [repo.path, noRemote.path])
-    try expect(RepositoryGit(path: worktree.path).summary().status.branch == "(detached)",
+    let linkedGit = RepositoryGit(path: worktree.path)
+    try expect(linkedGit.summary().status.branch == "(detached)",
                "Read the linked worktree's HEAD, not the primary checkout's HEAD")
+    let primaryWatchPath = repo.resolvingSymlinksInPath().path
+    let linkedWatchPath = worktree.resolvingSymlinksInPath().path
+    try expect(main.changeMonitorDirectories() == [primaryWatchPath], "A regular checkout needs one recursive watch")
+    try expect(Set(linkedGit.changeMonitorDirectories()) == Set([linkedWatchPath, primaryWatchPath + "/.git"]),
+               "Watch the common Git directory as well as the linked worktree")
 
     var summary = try main.summary()
     try expect(summary.status.branch == "main" && summary.comparison == .localOnly(1),
