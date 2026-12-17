@@ -4,7 +4,7 @@ import Foundation
 @MainActor
 final class RepositoryInventory: ObservableObject {
   struct Overview {
-    let counts: [RepositoryStatusFilter: Int]
+    let matchingPaths: [RepositoryStatusFilter: [String]]
     let hasUnavailableStatuses: Bool
   }
 
@@ -69,19 +69,25 @@ final class RepositoryInventory: ObservableObject {
   }
 
   func count(_ filter: RepositoryStatusFilter, in paths: [String]) -> Int {
+    matchingPaths(for: filter, in: paths).count
+  }
+
+  private func matchingPaths(for filter: RepositoryStatusFilter, in paths: [String]) -> LazyFilterSequence<[String]> {
     let filters: Set<RepositoryStatusFilter> = [filter]
-    return paths.count { path in
+    return paths.lazy.filter { [summaries] path in
       RepositoryStatusFilter.includes(summaries[path].flatMap { try? $0.get() }, matchingAny: filters)
     }
   }
 
   private func updateOverview() {
-    let counts = Dictionary(uniqueKeysWithValues: RepositoryStatusFilter.allCases.map { ($0, count($0, in: paths)) })
+    let matchingPaths = Dictionary(uniqueKeysWithValues: RepositoryStatusFilter.allCases.map { filter in
+      (filter, Array(matchingPaths(for: filter, in: paths)))
+    })
     let hasUnavailableStatuses = unreadable > 0 || paths.contains { path in
       if case .failure = summaries[path] { return true }
       return false
     }
-    overview = Overview(counts: counts, hasUnavailableStatuses: hasUnavailableStatuses)
+    overview = Overview(matchingPaths: matchingPaths, hasUnavailableStatuses: hasUnavailableStatuses)
   }
 
   private func applySummaries(_ updates: [String: SummaryResult]) {

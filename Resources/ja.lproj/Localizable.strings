@@ -140,6 +140,7 @@
 "No remote" = "リモートなし";
 "No repositories found" = "リポジトリが見つかりません";
 "Open Repositories" = "リポジトリを開く";
+"Open Matching Repositories" = "該当リポジトリ一覧を開く";
 "Reading status…" = "状態を読み取り中…";
 "Refresh repositories" = "リポジトリを再読み込み";
 "Repositories" = "リポジトリ";

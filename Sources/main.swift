@@ -459,7 +459,7 @@ func runCommand(_ path: String, _ args: [String], environment: [String: String]?
 @MainActor
 final class Model: ObservableObject {
   let repositories = RepositoryInventory()
-  @Published var repositoryFilterRequest: RepositoryStatusFilter?
+  @Published var repositoryNavigation: RepositoryNavigation?
   @Published var record: RunRecord?
   @Published var settings = JobSettings.load()
   @Published var syncing = false
@@ -1018,8 +1018,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     showRepositories()
   }
 
-  func showRepositories(filter: RepositoryStatusFilter? = nil) {
-    if let filter { model.repositoryFilterRequest = filter }
+  func showRepositories(navigation: RepositoryNavigation? = nil) {
+    if let navigation { model.repositoryNavigation = navigation }
     if let window {
       presentWindow(window)
       return

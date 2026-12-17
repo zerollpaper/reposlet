@@ -1,5 +1,10 @@
 import SwiftUI
 
+enum RepositoryNavigation: Equatable {
+  case filter(RepositoryStatusFilter)
+  case repository(String)
+}
+
 struct RepositoryWorkspace: View {
   @ObservedObject var model: Model
   @ObservedObject var inventory: RepositoryInventory
@@ -159,15 +164,10 @@ struct RepositoryWorkspace: View {
     .onChange(of: paths) {
       if let selectedPath, !paths.contains(selectedPath) { self.selectedPath = nil }
     }
-    .onChange(of: model.repositoryFilterRequest, initial: true) {
-      guard let filter = model.repositoryFilterRequest else { return }
-      model.repositoryFilterRequest = nil
-      query = ""
-      statusFilters = [filter]
-      resultCursor.reset()
-      collapsedFilteredFolders.removeAll()
-      maintenancePage = nil
-      columns = .all
+    .onChange(of: model.repositoryNavigation, initial: true) {
+      guard let navigation = model.repositoryNavigation else { return }
+      model.repositoryNavigation = nil
+      navigate(navigation)
     }
     .onDisappear {
       terminals.closeAll()
@@ -176,6 +176,28 @@ struct RepositoryWorkspace: View {
       for task in terminalRefreshTasks.values { task.cancel() }
       terminalRefreshTasks.removeAll()
       pendingTerminalRefreshes.removeAll()
+    }
+  }
+
+  private func navigate(_ navigation: RepositoryNavigation) {
+    query = ""
+    resultCursor.reset()
+    collapsedFilteredFolders.removeAll()
+    maintenancePage = nil
+    columns = .all
+
+    switch navigation {
+    case .filter(let filter):
+      statusFilters = [filter]
+    case .repository(let path):
+      guard paths.contains(path) else { return }
+      statusFilters.removeAll()
+      selectedPath = path
+      var parent = (path as NSString).deletingLastPathComponent
+      while !parent.isEmpty && parent != "/" {
+        expanded.insert(parent)
+        parent = (parent as NSString).deletingLastPathComponent
+      }
     }
   }
 
