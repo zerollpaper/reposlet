@@ -58,7 +58,11 @@ final class RepositoryStatusMenu: NSObject, NSMenuDelegate {
   }
 
   func menuWillOpen(_ menu: NSMenu) {
-    inventory.refreshIfIdle()
+    inventory.beginMenuUpdates()
+  }
+
+  func menuDidClose(_ menu: NSMenu) {
+    inventory.endMenuUpdates()
   }
 
   private func update(_ overview: RepositoryInventory.Overview?, phase: RepositoryInventory.Phase) {

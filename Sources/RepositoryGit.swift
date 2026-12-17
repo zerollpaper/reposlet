@@ -72,18 +72,32 @@ struct RepositoryGit: Sendable {
   let path: String
 
   func changeMonitorDirectories() -> [String] {
-    let worktree = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+    let worktree = resolvedMonitorPath(path)
+    let metadata = worktree + "/.git"
+    var isDirectory: ObjCBool = false
+    if FileManager.default.fileExists(atPath: metadata, isDirectory: &isDirectory), isDirectory.boolValue,
+       resolvedMonitorPath(metadata) == metadata,
+       !FileManager.default.fileExists(atPath: metadata + "/commondir") {
+      return [worktree]
+    }
     var directories: Set<String> = [worktree]
     for option in ["--git-dir", "--git-common-dir"] {
       guard let output = try? run(["rev-parse", "--path-format=absolute", option]),
             output.data.last == 10,
             let directory = String(data: output.data.dropLast(), encoding: .utf8),
             directory.hasPrefix("/") else { continue }
-      directories.insert(URL(fileURLWithPath: directory).resolvingSymlinksInPath().path)
+      directories.insert(resolvedMonitorPath(directory))
     }
     return directories.filter { path in
       !directories.contains { other in other != path && isInside(path, other) }
     }.sorted()
+  }
+
+  private func resolvedMonitorPath(_ path: String) -> String {
+    // FSEvents reports system paths such as /private/tmp in their resolved form.
+    guard let resolved = realpath(path, nil) else { return path }
+    defer { free(resolved) }
+    return String(cString: resolved)
   }
 
   func summary() throws -> RepositorySummary {

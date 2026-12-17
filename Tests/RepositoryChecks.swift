@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 @main struct RepositoryChecks {
@@ -90,8 +91,8 @@ import Foundation
     let linkedGit = RepositoryGit(path: worktree.path)
     try expect(linkedGit.summary().status.branch == "(detached)",
                "Read the linked worktree's HEAD, not the primary checkout's HEAD")
-    let primaryWatchPath = repo.resolvingSymlinksInPath().path
-    let linkedWatchPath = worktree.resolvingSymlinksInPath().path
+    let primaryWatchPath = try fileSystemPath(repo)
+    let linkedWatchPath = try fileSystemPath(worktree)
     try expect(main.changeMonitorDirectories() == [primaryWatchPath], "A regular checkout needs one recursive watch")
     try expect(Set(linkedGit.changeMonitorDirectories()) == Set([linkedWatchPath, primaryWatchPath + "/.git"]),
                "Watch the common Git directory as well as the linked worktree")
@@ -491,6 +492,12 @@ import Foundation
   private struct Failure: Error, CustomStringConvertible {
     let message: String
     var description: String { message }
+  }
+
+  private static func fileSystemPath(_ url: URL) throws -> String {
+    guard let path = realpath(url.path, nil) else { throw Failure(message: "Could not resolve \(url.path)") }
+    defer { free(path) }
+    return String(cString: path)
   }
 
   private static func write(_ text: String, _ path: String, in folder: URL) throws {
