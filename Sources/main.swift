@@ -456,7 +456,10 @@ func runCommand(_ path: String, _ args: [String], environment: [String: String]?
   }
 }
 
+@MainActor
 final class Model: ObservableObject {
+  let repositories = RepositoryInventory()
+  @Published var repositoryFilterRequest: RepositoryStatusFilter?
   @Published var record: RunRecord?
   @Published var settings = JobSettings.load()
   @Published var syncing = false
@@ -484,21 +487,23 @@ final class Model: ObservableObject {
 
   func load() {
     settings = JobSettings.load()
-    loadExcludes()
+    excludes = loadExcludeList()
     do {
       searchPreferences = try searchFolderSettings.load()
     } catch {
       searchPreferences = RepositorySearchPreferences(folders: [])
       message = L("Could not read the search folders: %@", error.localizedDescription)
     }
+    repositories.updateScope(searchScope)
     guard let data = try? Data(contentsOf: stateURL) else { record = nil; return }
     let decoder = JSONDecoder()
     decoder.dateDecodingStrategy = .iso8601
     record = try? decoder.decode(RunRecord.self, from: data)
   }
 
-  func loadExcludes() {
+  private func loadExcludes() {
     excludes = loadExcludeList()
+    repositories.updateScope(searchScope)
   }
 
   var searchFolders: [String] { searchPreferences.folders }
@@ -516,6 +521,7 @@ final class Model: ObservableObject {
       update(&updated)
       if updated != current { try searchFolderSettings.save(updated) }
       searchPreferences = updated
+      repositories.updateScope(searchScope)
       message = nil
     } catch {
       message = L("Could not update the search settings: %@", error.localizedDescription)
@@ -917,16 +923,53 @@ struct TaggedTab: View {
 extension Notification.Name {
   static let findRepository = Notification.Name("findRepository")
   static let findChangedFile = Notification.Name("findChangedFile")
-  static let refreshRepositories = Notification.Name("refreshRepositories")
 }
 
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
   let model = Model()
   var window: NSWindow?
   var settingsWindow: NSWindow?
+  private var statusMenu: RepositoryStatusMenu?
+  private var checkingForUpdates = false
 
   @objc func showSettings(_ sender: Any?) {
     presentSettings(nil)
+  }
+
+  @objc func showAbout(_ sender: Any?) {
+    NSApp.orderFrontStandardAboutPanel(sender)
+    NSApp.activate()
+  }
+
+  @objc func checkForUpdates(_ sender: Any?) {
+    guard !checkingForUpdates else { return }
+    checkingForUpdates = true
+    Task {
+      defer { checkingForUpdates = false }
+      let alert = NSAlert()
+      var releasePage: URL?
+      do {
+        guard let currentVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String else {
+          throw URLError(.cannotParseResponse)
+        }
+        let release = try await ReposletRelease.latest()
+        let available = try release.isNewer(than: currentVersion)
+        alert.messageText = available ? L("An Update Is Available") : L("No Update Available")
+        alert.informativeText = L("Installed version %@ · Latest release %@", currentVersion, release.tag)
+        if available {
+          releasePage = release.page
+          alert.addButton(withTitle: L("Open Release Page"))
+        }
+      } catch {
+        alert.messageText = L("Could Not Check for Updates")
+        alert.informativeText = error.localizedDescription
+        alert.alertStyle = .warning
+      }
+      alert.addButton(withTitle: L("Close"))
+      NSApp.activate()
+      if alert.runModal() == .alertFirstButtonReturn, let releasePage { NSWorkspace.shared.open(releasePage) }
+    }
   }
 
   func presentSettings(_ page: SettingsPage?) {
@@ -944,29 +987,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       panel.center()
       settingsWindow = panel
     }
-    settingsWindow?.makeKeyAndOrderFront(nil)
+    if let settingsWindow { presentWindow(settingsWindow) }
   }
 
   func windowWillClose(_ notification: Notification) {
     if notification.object as? NSWindow === settingsWindow { settingsWindow = nil }
+    if notification.object as? NSWindow === window {
+      window = nil
+      model.canSearchChangedFiles = false
+    }
+    if window == nil, settingsWindow == nil { NSApp.setActivationPolicy(.accessory) }
   }
 
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-    window?.makeKeyAndOrderFront(nil)
-    return true
+    showRepositories()
+    return false
   }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     buildMenu()
+    statusMenu = RepositoryStatusMenu(appDelegate: self)
     model.openSettings = { [weak self] page in self?.presentSettings(page) }
     model.onLanguageChange = { [weak self] in
       self?.settingsWindow?.title = L("Settings")
+      self?.window?.title = L("Repositories")
       self?.buildMenu()
+      self?.statusMenu?.buildMenu()
       self?.model.objectWillChange.send()
     }
+    showRepositories()
+  }
 
-    let window = NSWindow(contentViewController: NSHostingController(rootView: RepositoryWorkspace(model: model)))
+  func showRepositories(filter: RepositoryStatusFilter? = nil) {
+    if let filter { model.repositoryFilterRequest = filter }
+    if let window {
+      presentWindow(window)
+      return
+    }
+
+    let workspace = RepositoryWorkspace(model: model, inventory: model.repositories)
+    let window = NSWindow(contentViewController: NSHostingController(rootView: workspace))
     window.isReleasedWhenClosed = false
+    window.delegate = self
     window.title = L("Repositories")
     window.titlebarAppearsTransparent = true
     window.toolbarStyle = .unified
@@ -976,9 +1038,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let screen = window.screen?.visibleFrame.size ?? NSSize(width: 1240, height: 860)
     window.setContentSize(NSSize(width: min(1180, screen.width - 40), height: min(800, screen.height - 40)))
     window.center()
-    window.makeKeyAndOrderFront(nil)
     self.window = window
-    NSApp.activate(ignoringOtherApps: true)
+    presentWindow(window)
+  }
+
+  private func presentWindow(_ window: NSWindow) {
+    if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
+    if window.isMiniaturized { window.deminiaturize(nil) }
+    window.makeKeyAndOrderFront(nil)
+    NSApp.activate()
   }
 
   @objc private func findRepository(_ sender: Any?) {
@@ -990,11 +1058,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }
 
   @objc private func refreshRepositories(_ sender: Any?) {
-    NotificationCenter.default.post(name: .refreshRepositories, object: nil)
+    model.repositories.refresh()
   }
 
   func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-    if menuItem.action == #selector(showSettings(_:)) { return true }
+    switch menuItem.action {
+    case #selector(showSettings(_:)), #selector(showAbout(_:)): return true
+    case #selector(checkForUpdates(_:)): return !checkingForUpdates
+    default: break
+    }
     guard let window, NSApp.keyWindow === window, window.attachedSheet == nil else { return false }
     return menuItem.action != #selector(findChangedFile(_:)) || model.canSearchChangedFiles
   }
@@ -1005,8 +1077,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let appItem = NSMenuItem()
     mainMenu.addItem(appItem)
     let appMenu = NSMenu()
-    appMenu.addItem(withTitle: L("About Reposlet"),
-                    action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+    appMenu.addItem(withTitle: L("About Reposlet"), action: #selector(showAbout(_:)), keyEquivalent: "").target = self
+    appMenu.addItem(withTitle: L("Check for Updates…"), action: #selector(checkForUpdates(_:)), keyEquivalent: "").target = self
     appMenu.addItem(.separator())
     appMenu.addItem(withTitle: L("Settings…"), action: #selector(showSettings(_:)), keyEquivalent: ",").target = self
     appMenu.addItem(.separator())
@@ -1036,7 +1108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     if !model.syncing && !model.busy { model.load() }
   }
 
-  func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+  func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 }
 
 // MARK: - 起動
@@ -1050,8 +1122,10 @@ case "--version":
   exit(0)
 default: break
 }
-let app = NSApplication.shared
-let delegate = AppDelegate()
-app.delegate = delegate
-app.setActivationPolicy(.regular)
-app.run()
+MainActor.assumeIsolated {
+  let app = NSApplication.shared
+  let delegate = AppDelegate()
+  app.delegate = delegate
+  app.setActivationPolicy(.regular)
+  app.run()
+}

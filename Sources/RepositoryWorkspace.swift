@@ -2,12 +2,10 @@ import SwiftUI
 
 struct RepositoryWorkspace: View {
   @ObservedObject var model: Model
+  @ObservedObject var inventory: RepositoryInventory
 
   @State private var columns: NavigationSplitViewVisibility = .all
-  @State private var folders: [RepositoryFolder] = []
-  @State private var paths: [String] = []
   @State private var expanded: Set<String> = []
-  @State private var summaries: [String: SummaryResult] = [:]
   @State private var selectedPath: String?
   @State private var maintenancePage: FinderPage?
   @State private var query = ""
@@ -17,21 +15,16 @@ struct RepositoryWorkspace: View {
   @State private var resultCursor = SearchResultCursor<String>()
   @FocusState private var searchFocused: Bool
   @State private var focusAfterShowingSidebar = false
-  @State private var unreadable = 0
-  @State private var scanning = true
-  @State private var readingStatuses = false
-  @State private var refresh = 0
   @StateObject private var terminals = RepositoryTerminals()
   @State private var showsTerminal = false
   @State private var terminalFocus: TerminalFocusRequest?
   @State private var terminalRefreshTasks: [String: Task<Void, Never>] = [:]
   @State private var pendingTerminalRefreshes: Set<String> = []
-  @State private var repositoryRefreshes: [String: Int] = [:]
 
-  private struct ScanRequest: Equatable {
-    let scope: RepositorySearchScope
-    let refresh: Int
-  }
+  private var paths: [String] { inventory.paths }
+  private var summaries: [String: SummaryResult] { inventory.summaries }
+  private var scanning: Bool { inventory.phase == .discovering }
+  private var readingStatuses: Bool { inventory.phase == .readingStatuses }
 
   private struct TerminalFocusRequest {
     let sessionID: UUID
@@ -54,7 +47,6 @@ struct RepositoryWorkspace: View {
   }
 
   var body: some View {
-    let scope = model.searchScope
     let terminalDirectoryChanged = terminalTargetPath.map { terminals.isDirectoryChanged(at: $0) } ?? false
     return NavigationSplitView(columnVisibility: $columns) {
       sidebar
@@ -66,7 +58,7 @@ struct RepositoryWorkspace: View {
           Group {
             if let selectedPath {
               RepositoryDetail(git: RepositoryGit(path: selectedPath), summary: summaries[selectedPath],
-                               refresh: refresh + repositoryRefreshes[selectedPath, default: 0],
+                               refresh: inventory.refreshVersion + inventory.repositoryRefreshes[selectedPath, default: 0],
                                active: maintenancePage == nil)
                 .id(selectedPath)
             } else {
@@ -136,7 +128,7 @@ struct RepositoryWorkspace: View {
           .keyboardShortcut("s", modifiers: [.command, .control])
         }
         ToolbarItem(placement: .primaryAction) {
-          Button { refresh += 1 } label: { Label(L("Refresh repositories"), systemImage: "arrow.clockwise") }
+          Button { inventory.refresh() } label: { Label(L("Refresh repositories"), systemImage: "arrow.clockwise") }
             .help(L("Refresh repositories"))
         }
         if let target = terminalTargetPath {
@@ -158,14 +150,24 @@ struct RepositoryWorkspace: View {
         searchFocused = true
       }
     }
-    .onReceive(NotificationCenter.default.publisher(for: .refreshRepositories)) { _ in
-      refresh += 1
-    }
     .onReceive(terminals.repositoryChanges, perform: requestTerminalRefresh)
     .onChange(of: terminalTargetPath) { terminalFocus = nil }
     .onPreferenceChange(ChangedFileSearchAvailability.self) { model.canSearchChangedFiles = $0 }
-    .task(id: ScanRequest(scope: scope, refresh: refresh)) {
-      await scan(scope: scope)
+    .onChange(of: inventory.folders.map(\.id), initial: true) { previous, current in
+      expanded.formUnion(previous == current ? Set(current) : Set(current).subtracting(previous))
+    }
+    .onChange(of: paths) {
+      if let selectedPath, !paths.contains(selectedPath) { self.selectedPath = nil }
+    }
+    .onChange(of: model.repositoryFilterRequest, initial: true) {
+      guard let filter = model.repositoryFilterRequest else { return }
+      model.repositoryFilterRequest = nil
+      query = ""
+      statusFilters = [filter]
+      resultCursor.reset()
+      collapsedFilteredFolders.removeAll()
+      maintenancePage = nil
+      columns = .all
     }
     .onDisappear {
       terminals.closeAll()
@@ -207,10 +209,7 @@ struct RepositoryWorkspace: View {
         pendingTerminalRefreshes.remove(path)
         let summary = await Task.detached(priority: .utility) { Result { try RepositoryGit(path: path).summary() } }.value
         guard !Task.isCancelled else { return }
-        if paths.contains(path), model.searchScope.includes(path) {
-          summaries[path] = summary
-          repositoryRefreshes[path, default: 0] += 1
-        }
+        inventory.updateSummary(summary, for: path)
       } while pendingTerminalRefreshes.contains(path)
       terminalRefreshTasks[path] = nil
     }
@@ -224,7 +223,7 @@ struct RepositoryWorkspace: View {
     let flatSearch = !search.isEmpty && !isFiltering
     let entries = flatSearch
       ? matchingPaths.map { Entry(folder: RepositoryFolder(id: $0, isRepository: true, folders: []), depth: 0) }
-      : visibleEntries(isFiltering ? RepositoryFolder.tree(paths: matchingPaths, scope: model.searchScope) : folders)
+      : visibleEntries(isFiltering ? RepositoryFolder.tree(paths: matchingPaths, scope: model.searchScope) : inventory.folders)
     let candidates = search.isEmpty ? [] : entries.filter { $0.folder.isRepository }.map(\.id)
     let heading = HStack(spacing: 8) {
       Text(L("Repositories"))
@@ -283,8 +282,8 @@ struct RepositoryWorkspace: View {
           .padding(.top, 4)
       }
 
-      if unreadable > 0 {
-        Label(L("%d folders could not be read.", unreadable), systemImage: "exclamationmark.triangle")
+      if inventory.unreadable > 0 {
+        Label(L("%d folders could not be read.", inventory.unreadable), systemImage: "exclamationmark.triangle")
           .foregroundStyle(.orange)
           .font(.caption)
           .padding(.horizontal, 14)
@@ -305,18 +304,10 @@ struct RepositoryWorkspace: View {
 
   private var isFiltering: Bool { !statusFilters.isEmpty }
 
-  private func filterTitle(_ filter: RepositoryStatusFilter) -> String {
-    switch filter {
-    case .uncommittedChanges: L("Uncommitted")
-    case .localOnlyCommits: L("Unpushed")
-    case .noRemote: L("No remote")
-    }
-  }
-
   private var selectedFilterTitle: String {
     if !isFiltering { return L("All repositories") }
     return RepositoryStatusFilter.allCases.filter { statusFilters.contains($0) }
-      .map(filterTitle).joined(separator: " · ")
+      .map(\.title).joined(separator: " · ")
   }
 
   private func filterSelection(for option: RepositoryStatusFilter) -> Binding<Bool> {
@@ -348,7 +339,7 @@ struct RepositoryWorkspace: View {
         ))
         Divider()
         ForEach(RepositoryStatusFilter.allCases, id: \.self) { option in
-          Toggle(filterTitle(option), isOn: filterSelection(for: option))
+          Toggle(option.title, isOn: filterSelection(for: option))
         }
       }
       .toggleStyle(.checkbox)
@@ -371,8 +362,8 @@ struct RepositoryWorkspace: View {
   }
 
   private func statusCountButton(_ filter: RepositoryStatusFilter, in paths: [String]) -> some View {
-    let title = filterTitle(filter)
-    let count = statusCount(for: filter, in: paths)
+    let title = filter.title
+    let count = inventory.phase == .ready ? inventory.count(filter, in: paths).formatted() : "—"
     let selection = filterSelection(for: filter)
     let selected = selection.wrappedValue
     return Button {
@@ -398,14 +389,6 @@ struct RepositoryWorkspace: View {
     .statusTooltip(title)
     .accessibilityLabel(Text("\(title) \(count)"))
     .accessibilityAddTraits(selected ? .isSelected : [])
-  }
-
-  private func statusCount(for filter: RepositoryStatusFilter, in paths: [String]) -> String {
-    guard !scanning && !readingStatuses else { return "—" }
-    let filters: Set<RepositoryStatusFilter> = [filter]
-    return paths.count { path in
-      RepositoryStatusFilter.includes(summaries[path].flatMap { try? $0.get() }, matchingAny: filters)
-    }.formatted()
   }
 
   private func searchField(candidates: [String]) -> some View {
@@ -599,33 +582,6 @@ struct RepositoryWorkspace: View {
     }
     .padding(.horizontal, 11)
     .padding(.vertical, 8)
-  }
-
-  @MainActor private func scan(scope: RepositorySearchScope) async {
-    scanning = true
-    readingStatuses = false
-    let scan = await Task.detached(priority: .utility) { findRepositories(in: scope) }.value
-    guard !Task.isCancelled else { return }
-    let newFolders = RepositoryFolder.tree(paths: scan.repos, scope: scope)
-    let newTopLevel = Set(newFolders.map(\.id))
-    expanded.formUnion(newTopLevel.subtracting(folders.map(\.id)))
-    folders = newFolders
-    paths = scan.repos
-    unreadable = scan.unreadable.count
-    if let selectedPath, !paths.contains(selectedPath) { self.selectedPath = nil }
-    let currentPaths = Set(paths)
-    summaries = summaries.filter { path, _ in currentPaths.contains(path) }
-    repositoryRefreshes = repositoryRefreshes.filter { path, _ in currentPaths.contains(path) }
-    scanning = false
-    readingStatuses = true
-
-    for path in scan.repos {
-      let revision = repositoryRefreshes[path, default: 0]
-      let summary = await Task.detached(priority: .utility) { Result { try RepositoryGit(path: path).summary() } }.value
-      guard !Task.isCancelled else { return }
-      if repositoryRefreshes[path, default: 0] == revision { summaries[path] = summary }
-    }
-    readingStatuses = false
   }
 }
 

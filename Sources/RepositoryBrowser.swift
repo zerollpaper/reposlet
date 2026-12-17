@@ -39,6 +39,14 @@ struct RepositoryFolder: Identifiable {
 typealias SummaryResult = Result<RepositorySummary, Error>
 
 extension RepositoryStatusFilter {
+  var title: String {
+    switch self {
+    case .uncommittedChanges: L("Uncommitted")
+    case .localOnlyCommits: L("Unpushed")
+    case .noRemote: L("No remote")
+    }
+  }
+
   var icon: String {
     switch self {
     case .uncommittedChanges: "square.and.pencil"

@@ -139,6 +139,7 @@
 "No patch for this file" = "このファイルに表示できる差分はありません";
 "No remote" = "リモートなし";
 "No repositories found" = "リポジトリが見つかりません";
+"Open Repositories" = "リポジトリを開く";
 "Reading status…" = "状態を読み取り中…";
 "Refresh repositories" = "リポジトリを再読み込み";
 "Repositories" = "リポジトリ";
@@ -157,6 +158,12 @@
 
 /* Repository workspace */
 "About Reposlet" = "Reposlet について";
+"An Update Is Available" = "新しいバージョンがあります";
+"Check for Updates…" = "アップデートを確認…";
+"Could Not Check for Updates" = "アップデートを確認できませんでした";
+"Installed version %@ · Latest release %@" = "インストール済み %@ · 最新リリース %@";
+"No Update Available" = "利用できるアップデートはありません";
+"Open Release Page" = "リリースページを開く";
 "Browse folders or search by repository name or path." = "左のフォルダを開くか、名前やパスで検索できます。";
 "Changed files" = "変更ファイル";
 "Checked-out branch" = "チェックアウト中のブランチ";

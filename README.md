@@ -72,6 +72,8 @@ Reposlet searches the configured folders for Git repositories, including linked 
 
 When fetched remote refs are available, the unpushed count includes commits reachable from any local branch and absent from every fetched remote ref, counted once. This includes branches without an upstream and branches you haven't checked out. Refresh uses the Git data already on disk.
 
+Click the Reposlet icon in the macOS menu bar to see how many repositories have uncommitted changes, unpushed commits, or no remote across all configured search folders. The menu shows the previous counts while refreshing, then updates the numbers. Click a count to open the matching list. Closing the windows keeps Reposlet in the menu bar and removes its running icon from the Dock. The menu also opens Settings and About Reposlet. Use **Check for Updates…** to compare your version with the latest GitHub release, or **Quit Reposlet** to quit the app.
+
 ### Open a terminal
 
 Select a repository and use the terminal button in the toolbar to open a shell in that folder. Use **+** in the terminal header to add another shell for the same repository and the session menu to switch between shells. While the pane is open, selecting another repository shows its last-used session or offers to open one.
