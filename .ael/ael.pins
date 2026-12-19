@@ -1,0 +1,18 @@
+{
+  "entities": {
+    "invariant.linked_worktree_identity": {
+      "verifier_files": {
+        "Tests/RepositoryChecks.swift": {
+          "content_hash": "39234e880518269f0a7e2b7ce16453a8ccfdf6a18f755f9030ede76e614fd8cd"
+        }
+      }
+    },
+    "invariant.respect_search_scope": {
+      "verifier_files": {
+        "Tests/RepositoryChecks.swift": {
+          "content_hash": "39234e880518269f0a7e2b7ce16453a8ccfdf6a18f755f9030ede76e614fd8cd"
+        }
+      }
+    }
+  }
+}
