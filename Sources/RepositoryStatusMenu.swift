@@ -119,6 +119,16 @@ final class RepositoryStatusMenu: NSObject, NSMenuDelegate {
   }
 
   func menuWillOpen(_ menu: NSMenu) {
+    if let appDelegate, let window = appDelegate.window,
+       !NSApp.isActive || !window.isOnActiveSpace || !window.isVisible || window.isMiniaturized {
+      // Let Launch Services reopen the app so macOS can switch to the window's Space.
+      MainRunLoop.enqueue { [weak menu, weak appDelegate] in
+        menu?.cancelTrackingWithoutAnimation()
+        guard let appDelegate, appDelegate.window != nil else { return }
+        if !NSWorkspace.shared.open(Bundle.main.bundleURL) { appDelegate.showRepositories() }
+      }
+      return
+    }
     inventory.beginMenuUpdates()
   }
 
