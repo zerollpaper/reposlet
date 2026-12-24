@@ -89,6 +89,9 @@ final class RepositoryStatusMenu: NSObject, NSMenuDelegate {
   func buildMenu() {
     let menu = NSMenu()
     menu.delegate = self
+    menu.addItem(withTitle: L("Open Reposlet"), action: #selector(open(_:)), keyEquivalent: "").target = self
+    menu.addItem(.separator())
+
     for filter in RepositoryStatusFilter.allCases {
       let item = menu.addItem(withTitle: filter.title, action: nil, keyEquivalent: "")
       item.image = NSImage(systemSymbolName: filter.icon, accessibilityDescription: nil)
@@ -105,13 +108,11 @@ final class RepositoryStatusMenu: NSObject, NSMenuDelegate {
     menu.addItem(progress)
     menu.addItem(warning)
 
-    menu.addItem(.separator())
-    menu.addItem(withTitle: L("Open Repositories"), action: #selector(open(_:)), keyEquivalent: "").target = self
     menu.addItem(withTitle: L("Refresh repositories"), action: #selector(refresh), keyEquivalent: "").target = self
     menu.addItem(.separator())
     menu.addItem(withTitle: L("Settings…"), action: #selector(AppDelegate.showSettings(_:)), keyEquivalent: "").target = appDelegate
-    menu.addItem(withTitle: L("About Reposlet"), action: #selector(AppDelegate.showAbout(_:)), keyEquivalent: "").target = appDelegate
     menu.addItem(withTitle: L("Check for Updates…"), action: #selector(AppDelegate.checkForUpdates(_:)), keyEquivalent: "").target = appDelegate
+    menu.addItem(withTitle: L("About Reposlet"), action: #selector(AppDelegate.showAbout(_:)), keyEquivalent: "").target = appDelegate
     menu.addItem(.separator())
     menu.addItem(withTitle: L("Quit Reposlet"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "").target = NSApp
     statusItem.menu = menu
