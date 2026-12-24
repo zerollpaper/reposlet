@@ -22,10 +22,7 @@ final class RepositoryStatusMenu: NSObject, NSMenuDelegate {
     self.appDelegate = appDelegate
     super.init()
 
-    let icon = NSImage(systemSymbolName: "point.3.connected.trianglepath.dotted", accessibilityDescription: "Reposlet")
-      ?? NSImage(systemSymbolName: "folder", accessibilityDescription: "Reposlet")
-    icon?.isTemplate = true
-    statusItem.button?.image = icon
+    statusItem.button?.image = Self.tagIcon()
     statusItem.button?.setAccessibilityLabel("Reposlet")
     statusItem.button?.toolTip = "Reposlet"
     buildMenu()
@@ -33,6 +30,60 @@ final class RepositoryStatusMenu: NSObject, NSMenuDelegate {
     observation = inventory.$overview.combineLatest(inventory.$phase).sink { [weak self] overview, phase in
       self?.update(overview, phase: phase)
     }
+  }
+
+  private static func tagIcon() -> NSImage {
+    let icon = NSImage(size: NSSize(width: 22, height: 18), flipped: true) { rect in
+      guard let context = NSGraphicsContext.current?.cgContext else { return false }
+      context.saveGState()
+      context.translateBy(x: rect.midX, y: rect.midY)
+      context.rotate(by: -.pi / 9)
+      context.beginTransparencyLayer(auxiliaryInfo: nil)
+
+      // Give the app icon's tag and branch room to read at menu bar size.
+      let tag = CGMutablePath()
+      tag.move(to: CGPoint(x: -4.3, y: -5.75))
+      tag.addLine(to: CGPoint(x: 7.4, y: -5.75))
+      tag.addQuadCurve(to: CGPoint(x: 9.25, y: -4), control: CGPoint(x: 9.25, y: -5.75))
+      tag.addLine(to: CGPoint(x: 9.25, y: 4))
+      tag.addQuadCurve(to: CGPoint(x: 7.4, y: 5.75), control: CGPoint(x: 9.25, y: 5.75))
+      tag.addLine(to: CGPoint(x: -4.3, y: 5.75))
+      tag.addQuadCurve(to: CGPoint(x: -5.8, y: 5.05), control: CGPoint(x: -5.2, y: 5.75))
+      tag.addLine(to: CGPoint(x: -9, y: 0.9))
+      tag.addQuadCurve(to: CGPoint(x: -9, y: -0.9), control: CGPoint(x: -9.7, y: 0))
+      tag.addLine(to: CGPoint(x: -5.8, y: -5.05))
+      tag.addQuadCurve(to: CGPoint(x: -4.3, y: -5.75), control: CGPoint(x: -5.2, y: -5.75))
+      tag.closeSubpath()
+      context.setFillColor(gray: 0, alpha: 1)
+      context.addPath(tag)
+      context.fillPath()
+
+      // Cut out the hole and branch so AppKit can tint the whole tag as one template.
+      context.setBlendMode(.destinationOut)
+      context.fillEllipse(in: CGRect(x: -7.3, y: -1.1, width: 2.2, height: 2.2))
+      let branch = CGMutablePath()
+      branch.move(to: CGPoint(x: -0.45, y: -1.82))
+      branch.addLine(to: CGPoint(x: -0.45, y: 1.92))
+      branch.move(to: CGPoint(x: 5.15, y: -1.32))
+      branch.addCurve(to: CGPoint(x: -0.45, y: 1.92),
+                      control1: CGPoint(x: 5.15, y: 1.4), control2: CGPoint(x: -0.45, y: 0.5))
+      let radius: CGFloat = 1.18
+      let nodes = [CGPoint(x: -0.45, y: -3), CGPoint(x: -0.45, y: 3.1), CGPoint(x: 5.15, y: -2.5)]
+      for node in nodes {
+        branch.addEllipse(in: CGRect(x: node.x - radius, y: node.y - radius, width: 2 * radius, height: 2 * radius))
+      }
+      context.setStrokeColor(gray: 0, alpha: 1)
+      context.setLineWidth(1.3)
+      context.setLineCap(.round)
+      context.addPath(branch)
+      context.strokePath()
+
+      context.endTransparencyLayer()
+      context.restoreGState()
+      return true
+    }
+    icon.isTemplate = true
+    return icon
   }
 
   func buildMenu() {
