@@ -2,6 +2,12 @@
 
 この形式は [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/) に、版の付け方は [Semantic Versioning](https://semver.org/lang/ja/) に従います。版の正本は `VERSION` です。
 
+## [1.2.1] - 2026-12-24
+
+### 変更
+
+- メニューバーに、アプリアイコンのタグと枝分かれを使った白黒のアイコンを表示する。表示色はメニューバーの明暗に合わせて切り替わる。
+
 ## [1.2.0] - 2026-12-17
 
 ### 追加
@@ -104,6 +110,7 @@
 - `install.sh`（`--hour`・`--minute` で時刻を指定、`--build-only`）と `uninstall.sh`。
 - キーチェーンのコード署名用の証明書があれば、それで署名する（入れ直してもフルディスクアクセスが外れない）。なければアドホック署名にする。
 
+[1.2.1]: https://github.com/zerollpaper/reposlet/releases/tag/v1.2.1
 [1.2.0]: https://github.com/zerollpaper/reposlet/releases/tag/v1.2.0
 [1.1.0]: https://github.com/zerollpaper/reposlet/releases/tag/v1.1.0
 [1.0.1]: https://github.com/zerollpaper/reposlet/releases/tag/v1.0.1
