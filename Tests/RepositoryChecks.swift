@@ -1,4 +1,5 @@
 import Darwin
+import Dispatch
 import Foundation
 
 @main struct RepositoryChecks {
@@ -516,13 +517,15 @@ import Foundation
     process.standardOutput = pipe
     let stdin = input.map { _ in Pipe() }
     if let stdin { process.standardInput = stdin }
+    let completed = DispatchSemaphore(value: 0)
+    process.terminationHandler = { _ in completed.signal() }
     try process.run()
     if let stdin, let input {
       try stdin.fileHandleForWriting.write(contentsOf: input)
       try stdin.fileHandleForWriting.close()
     }
     let output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-    process.waitUntilExit()
+    completed.wait()
     guard process.terminationStatus == 0 else { throw Failure(message: output) }
     return output.trimmingCharacters(in: .whitespacesAndNewlines)
   }
